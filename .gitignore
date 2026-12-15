@@ -1,0 +1,17 @@
+# Internal handoff & local artifacts
+docs/DEV-HANDOFF.md
+dist/
+*.zip
+*.crx
+*.pem
+
+# Environment & secrets
+.env
+.env.*
+*.local
+
+# Dependencies & OS metadata
+node_modules/
+.DS_Store
+Thumbs.db
+Desktop.ini

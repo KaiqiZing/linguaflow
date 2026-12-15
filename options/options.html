@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>LinguaFlow 设置</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="logo">译</span>
+        <div>
+          <h1>LinguaFlow 设置</h1>
+          <p>实时翻译 · 大模型引擎 · YouTube 字幕预译与本地缓存</p>
+        </div>
+      </div>
+      <button type="button" class="btn ghost" id="btnReset">恢复默认</button>
+    </div>
+  </div>
+
+  <main class="wrap">
+
+    <!-- 1. 引擎与语言 -->
+    <section class="card" id="card-engine">
+      <h2>翻译引擎与语言</h2>
+      <p class="desc">支持切换 Google 翻译（免费在线接口）与自定义大模型 API，用于视频字幕提前翻译与实时字幕翻译。</p>
+
+      <div class="radio-group" id="engineGroup">
+        <label class="radio-card">
+          <input type="radio" name="engine" value="google" />
+          <div>
+            <strong>Google 翻译（默认）</strong>
+            <span>开箱即用，无需 API Key，适合快速字幕预翻译与实时翻译</span>
+          </div>
+        </label>
+        <label class="radio-card">
+          <input type="radio" name="engine" value="llm" />
+          <div>
+            <strong>大模型 API 翻译</strong>
+            <span>支持 OpenAI 兼容接口，结合上下文批量预翻译字幕，译文更地道连贯</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="targetLang">目标语言</label>
+          <select id="targetLang"></select>
+        </div>
+        <div class="field">
+          <label for="sourceLang">源语言</label>
+          <select id="sourceLang">
+            <option value="auto">自动检测</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="es">Español</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="ru">Русский</option>
+            <option value="zh-CN">简体中文</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="test-row">
+        <button type="button" class="btn" id="btnTestGoogle">测试 Google 翻译</button>
+        <span class="test-result" id="testGoogleResult"></span>
+      </div>
+    </section>
+
+    <!-- 2. 大模型 -->
+    <section class="card" id="card-llm">
+      <h2>大模型 API</h2>
+      <p class="desc">
+        兼容 OpenAI <code>/chat/completions</code> 协议，可填 OpenAI、DeepSeek、Moonshot、智谱、通义、
+        本地 Ollama / vLLM 等任意兼容服务。<strong>密钥只保存在本机浏览器存储中，不会上传到任何第三方服务器。</strong>
+      </p>
+
+      <div class="field">
+        <label for="llmBase">API 地址（Base URL）</label>
+        <input type="text" id="llmBase" placeholder="https://api.openai.com/v1" spellcheck="false" />
+        <div class="tip">
+          示例：DeepSeek <code>https://api.deepseek.com/v1</code> · Moonshot <code>https://api.moonshot.cn/v1</code> ·
+          本地 <code>http://127.0.0.1:11434/v1</code>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="llmKey">API Key</label>
+        <div class="input-inline">
+          <input type="password" id="llmKey" placeholder="输入你的大模型 API Key" spellcheck="false" autocomplete="off" />
+          <button type="button" class="btn tiny" id="toggleKey">显示</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="llmModel">模型名称</label>
+          <input type="text" id="llmModel" placeholder="gpt-4o-mini" spellcheck="false" />
+        </div>
+        <div class="field">
+          <label for="llmStyle">翻译风格</label>
+          <select id="llmStyle">
+            <option value="natural">自然通顺（推荐）</option>
+            <option value="faithful">忠实直译</option>
+            <option value="subtitle">字幕口语化</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="test-row">
+        <button type="button" class="btn primary" id="btnTestLlm">授权域名并测试连接</button>
+        <span class="test-result" id="testLlmResult"></span>
+      </div>
+    </section>
+
+    <!-- 3. 视频字幕与 YouTube 预翻译 -->
+    <section class="card" id="card-video">
+      <h2>视频字幕翻译与自定义位置</h2>
+      <p class="desc">
+        在 YouTube 上默认<strong>优先下载英文字幕轨（人工英文字幕 &gt; 自动生成 ASR 字幕）</strong>，使用选定引擎提前整轨翻译并持久化到本地缓存，
+        翻译完成后自动按时间轴挂回原视频播放；再次打开该视频时自动从本地缓存秒级回挂。其他视频站点（Bilibili、Netflix、TED 等）自动使用实时字幕抓取翻译。
+      </p>
+
+      <div class="switch-row">
+        <div>
+          <strong>开启视频字幕翻译</strong>
+          <span>总开关（快捷键 Alt+V）</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="videoEnabled" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>自动识别视频网站</strong>
+          <span>关闭后仅在你手动触发（Alt+V）时启用</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="videoAuto" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>YouTube 优先下载英文字幕并提前翻译</strong>
+          <span>无需手动开播放器 CC；若视频无任何字幕轨，可在视频浮层中导入本地 .srt/.vtt 字幕预翻译</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="ytPretranslate" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>优先人工英文字幕，无人工字幕时回退自动字幕 (ASR)</strong>
+          <span>确保在仅有英文音轨与自动识别轨的视频上也能下载并语义合并成完整句子</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="ytPreferManual" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>回挂译文时自动隐藏 YouTube 原生字幕层</strong>
+          <span>避免播放器自带字幕与插件回挂浮层画面重叠</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="ytHideNativeCC" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>同时显示原文字幕</strong>
+          <span>译文上方显示一行英文原文，方便双语对照</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="videoShowOriginal" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="ytBatchSize">大模型预翻译每批条数：<span class="val" id="ytBatchSizeVal">25</span></label>
+          <input type="range" id="ytBatchSize" min="6" max="50" step="1" />
+          <div class="tip">建议 20–35。单批越大总请求越少、长段连贯性越好。</div>
+        </div>
+        <div class="field">
+          <label for="ytConcurrency">预翻译并发请求数：<span class="val" id="ytConcurrencyVal">3</span></label>
+          <input type="range" id="ytConcurrency" min="1" max="6" step="1" />
+          <div class="tip">每批自带视频标题与前后双向语境滑窗，多路并发不损连贯性且成倍提速。</div>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="videoAnchorMode">位置定位参考系</label>
+          <select id="videoAnchorMode">
+            <option value="viewport">相对于浏览器视口（默认，全屏/窗口通用）</option>
+            <option value="player">相对于视频播放器画面（自动跟随播放器位置与大小）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="videoTextAlign">字幕文本对齐</label>
+          <select id="videoTextAlign">
+            <option value="center">居中对齐</option>
+            <option value="left">左对齐</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="videoFont">双语字号（译文与原文按比例同步缩放）：<span class="val" id="videoFontVal">20px</span></label>
+        <input type="range" id="videoFont" min="12" max="48" step="1" />
+      </div>
+      <div class="field">
+        <label for="videoOpacity">背景不透明度：<span class="val" id="videoOpacityVal">82%</span></label>
+        <input type="range" id="videoOpacity" min="30" max="98" step="1" />
+      </div>
+      <div class="field">
+        <label for="videoWidth">浮层宽度：<span class="val" id="videoWidthVal">62%</span></label>
+        <input type="range" id="videoWidth" min="24" max="96" step="1" />
+      </div>
+
+      <h3>自定义译文位置</h3>
+      <p class="desc small">点击九宫格快速定位、调节水平/垂直百分比滑块，或直接在视频画面上拖动浮层顶部栏（支持聚焦手柄后按方向键微调）。</p>
+      <div class="pos-area">
+        <div class="pos-grid" id="posGrid">
+          <button type="button" data-pos="top-left"><span>左上</span></button>
+          <button type="button" data-pos="top-center"><span>上中</span></button>
+          <button type="button" data-pos="top-right"><span>右上</span></button>
+          <button type="button" data-pos="middle-left"><span>左中</span></button>
+          <button type="button" data-pos="center"><span>居中</span></button>
+          <button type="button" data-pos="middle-right"><span>右中</span></button>
+          <button type="button" data-pos="bottom-left"><span>左下</span></button>
+          <button type="button" data-pos="bottom-center"><span>下中</span></button>
+          <button type="button" data-pos="bottom-right"><span>右下</span></button>
+        </div>
+        <div class="pos-sliders">
+          <div class="field">
+            <label for="posX">水平位置：<span class="val" id="posXVal">50%</span></label>
+            <input type="range" id="posX" min="4" max="96" step="1" />
+          </div>
+          <div class="field">
+            <label for="posY">垂直位置：<span class="val" id="posYVal">84%</span></label>
+            <input type="range" id="posY" min="4" max="96" step="1" />
+          </div>
+          <button type="button" class="btn tiny" id="posReset">恢复默认位置（下中）</button>
+        </div>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <strong>锁定浮层位置</strong>
+          <span>防止观看时误拖动，仍可在本页或弹窗面板中调整位置</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="videoLock" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+    </section>
+
+    <!-- 4. 本地字幕缓存管理 -->
+    <section class="card" id="card-cache">
+      <div class="cache-hd">
+        <div>
+          <h2>本地字幕缓存管理</h2>
+          <p class="desc" id="cacheSummary">正在读取本地缓存统计…</p>
+        </div>
+        <div class="cache-actions">
+          <button type="button" class="btn tiny" id="btnRefreshCache">刷新</button>
+          <button type="button" class="btn tiny danger" id="btnClearCache">清空全部缓存</button>
+        </div>
+      </div>
+
+      <div class="cache-list" id="cacheList">
+        <div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 英文视频后将自动下载、翻译并缓存到此处。</div>
+      </div>
+    </section>
+
+    <!-- 5. 快捷键 -->
+    <section class="card">
+      <h2>快捷键与使用方式</h2>
+      <table class="kbd-table">
+        <tr><td><kbd>Alt</kbd> + <kbd>V</kbd></td><td>开启 / 关闭视频字幕翻译</td></tr>
+        <tr><td>右键菜单</td><td>切换视频字幕翻译</td></tr>
+      </table>
+      <p class="desc small">
+        若快捷键冲突，可在 <code>chrome://extensions/shortcuts</code> 中修改（需手动在地址栏打开该页面）。
+      </p>
+    </section>
+
+    <p class="foot-note">
+      LinguaFlow 不收集任何浏览数据。译文请求只会发送到你所选择的接口：Google 翻译公共接口或你自己填写的大模型 API 地址。下载的英文字幕与译文均保存在本机 IndexedDB 缓存中。
+    </p>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

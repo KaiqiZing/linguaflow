@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>LinguaFlow</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="hd">
+    <div class="brand">
+      <span class="logo">译</span>
+      <div class="brand-txt">
+        <strong>LinguaFlow</strong>
+        <small>实时翻译 · 字幕预译缓存</small>
+      </div>
+    </div>
+    <label class="switch" title="全局开关">
+      <input type="checkbox" id="master" />
+      <span class="track"><span class="knob"></span></span>
+    </label>
+  </header>
+
+  <main class="bd">
+    <section class="block">
+      <div class="label">翻译引擎</div>
+      <div class="seg" id="engineSeg">
+        <button type="button" data-engine="google">Google 翻译</button>
+        <button type="button" data-engine="llm">大模型 API</button>
+      </div>
+      <div class="hint" id="engineHint"></div>
+    </section>
+
+    <section class="block">
+      <div class="row">
+        <div class="row-main">
+          <div class="label">视频字幕翻译</div>
+          <div class="hint" id="videoHint">正在检测当前页面…</div>
+        </div>
+        <label class="switch sm">
+          <input type="checkbox" id="videoSwitch" />
+          <span class="track"><span class="knob"></span></span>
+        </label>
+      </div>
+
+      <div class="yt-box hidden" id="ytActions">
+        <span class="yt-tag" id="ytTag">本地缓存</span>
+        <div class="yt-btns">
+          <button type="button" class="btn-mini" id="btnRetranslate" title="重新下载/翻译当前视频字幕并更新缓存">重新预译</button>
+          <button type="button" class="btn-mini" id="btnExportSrt" title="导出当前视频本地缓存的双语 SRT 字幕">导出 SRT</button>
+        </div>
+      </div>
+
+      <div class="sub">
+        <div class="sub-label">译文位置 · 点击选择或视频内拖拽</div>
+        <div class="grid" id="grid">
+          <button type="button" data-pos="top-left" title="左上"></button>
+          <button type="button" data-pos="top-center" title="上中"></button>
+          <button type="button" data-pos="top-right" title="右上"></button>
+          <button type="button" data-pos="middle-left" title="左中"></button>
+          <button type="button" data-pos="center" title="居中"></button>
+          <button type="button" data-pos="middle-right" title="右中"></button>
+          <button type="button" data-pos="bottom-left" title="左下"></button>
+          <button type="button" data-pos="bottom-center" title="下中"></button>
+          <button type="button" data-pos="bottom-right" title="右下"></button>
+        </div>
+        <div class="hint tiny">更多位置参数（坐标 / 宽度 / 对齐）与缓存管理见高级设置</div>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="row">
+        <div class="label">目标语言</div>
+        <select id="lang" class="select"></select>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ft">
+    <button type="button" class="link" id="openOptions">高级设置与缓存</button>
+    <span class="sep">·</span>
+    <span class="keys">Alt+V 切换字幕</span>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

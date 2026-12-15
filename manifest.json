@@ -1,0 +1,88 @@
+{
+  "manifest_version": 3,
+  "name": "LinguaFlow 实时翻译",
+  "version": "1.0.0",
+  "description": "YouTube 等视频站点字幕翻译与预译缓存插件：支持优先下载/截获英文字幕并通过大模型 API 或 Google 翻译提前整轨翻译、持久化本地缓存与时间轴自动回挂，译文位置可自由拖拽与自定义。",
+  "minimum_chrome_version": "111",
+
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  },
+
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "LinguaFlow 实时翻译",
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "48": "assets/icons/icon-48.png",
+      "128": "assets/icons/icon-128.png"
+    }
+  },
+
+  "options_page": "options/options.html",
+
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "contextMenus",
+    "scripting",
+    "activeTab",
+    "tabs"
+  ],
+
+  "host_permissions": [
+    "https://translate.googleapis.com/*",
+    "https://*.youtube.com/*",
+    "https://*.youtube-nocookie.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.youtube.com/*",
+        "https://*.youtube-nocookie.com/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "content/yt-main-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false,
+      "match_about_blank": false
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "content/base.js",
+        "content/video.js",
+        "content/boot.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": false
+    }
+  ],
+
+  "commands": {
+    "toggle-video-subtitle": {
+      "suggested_key": { "default": "Alt+V" },
+      "description": "开启 / 关闭视频字幕翻译"
+    }
+  }
+}
