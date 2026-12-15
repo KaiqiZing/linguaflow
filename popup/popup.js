@@ -41,8 +41,20 @@ async function getActiveTab() {
   return t || null;
 }
 
+function isSupportedYoutubeTab(t) {
+  if (!t?.url) return false;
+  try {
+    const u = new URL(t.url);
+    if (/(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(u.hostname)) return true;
+    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && u.searchParams.has('yt_v')) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function sendToPage(message) {
-  if (!tab?.id) return null;
+  if (!tab?.id || !isSupportedYoutubeTab(tab)) return null;
   try {
     return await chrome.tabs.sendMessage(tab.id, message, { frameId: 0 });
   } catch {
@@ -117,14 +129,19 @@ function renderStatus(status) {
   currentVideoId = '';
   el.ytActions.classList.add('hidden');
 
+  if (!isSupportedYoutubeTab(tab)) {
+    el.videoHint.textContent = '当前仅支持 YouTube 视频翻译（打开 YouTube 视频后自动生效）';
+    return;
+  }
+
   if (!status) {
-    el.videoHint.textContent = '当前页面无法注入脚本（可能是浏览器内置页面）';
+    el.videoHint.textContent = '正在等待 YouTube 页面就绪…';
     return;
   }
 
   const v = status.video;
   if (!v || !v.hasVideo) {
-    el.videoHint.textContent = '当前页面未检测到视频';
+    el.videoHint.textContent = '已进入 YouTube，点开任意视频播放页即可自动预译字幕';
   } else if (v.videoId && settings.video?.ytPretranslate !== false) {
     currentVideoId = v.videoId;
     el.ytActions.classList.remove('hidden');

@@ -56,12 +56,28 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEY]) updateBadge();
 });
 
+function isSupportedTabUrl(url) {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    if (/(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(u.hostname)) return true;
+    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && u.searchParams.has('yt_v')) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function buildContextMenus() {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MENU_VIDEO,
-    title: '切换视频字幕翻译（LinguaFlow）',
-    contexts: ['video', 'page']
+    title: '切换 YouTube 视频字幕翻译（LinguaFlow）',
+    contexts: ['video', 'page'],
+    documentUrlPatterns: [
+      'https://*.youtube.com/*',
+      'https://*.youtube-nocookie.com/*'
+    ]
   });
 }
 
@@ -675,7 +691,7 @@ async function startPretranslateTask({ videoId, engine, targetLang, force = fals
 /* ------------------------------------------------------------------ */
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (!tab?.id) return;
+  if (!tab?.id || !isSupportedTabUrl(tab.url)) return;
   if (info.menuItemId === MENU_VIDEO) {
     await sendToTab(tab.id, { type: 'LT_VIDEO_TOGGLE' });
   }
@@ -683,7 +699,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 chrome.commands.onCommand.addListener(async (command) => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return;
+  if (!tab?.id || !isSupportedTabUrl(tab.url)) return;
   if (command === 'toggle-video-subtitle') {
     await sendToTab(tab.id, { type: 'LT_VIDEO_TOGGLE' });
   }

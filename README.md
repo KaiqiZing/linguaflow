@@ -8,14 +8,14 @@
 ![Powered by Gemini 4](https://img.shields.io/badge/Model-Gemini_4-1d4ed8)
 ![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-20%2F20_Passing-10b981)
 
-**LinguaFlow** is a zero-dependency, zero-build Chrome Manifest V3 extension engineered for watching English-audio **YouTube** videos and global streaming platforms in your native language. It prioritizes **downloading or intercepting full English subtitle tracks → pre-translating the entire video concurrently with LLM APIs or Google Translate → persisting both source and translated tracks in local IndexedDB cache → automatically mounting bilingual subtitles back onto the `<video>` timeline**, complete with customizable floating overlay positioning and synchronized bilingual typography.
+**LinguaFlow** is a zero-dependency, zero-build Chrome Manifest V3 extension dedicated exclusively to watching English-audio **YouTube** videos in your native language (it never injects or pops up overlays on other video websites). It prioritizes **downloading or intercepting full English subtitle tracks → pre-translating the entire video concurrently with LLM APIs or Google Translate → persisting both source and translated tracks in local IndexedDB cache → automatically mounting bilingual subtitles back onto the `<video>` timeline**, complete with customizable floating overlay positioning and synchronized bilingual typography.
 
 ---
 
 ## Table of Contents
 
 - [1. Features (What LinguaFlow Does)](#1-features-what-linguaflow-does)
-- [2. System Layered Architecture & Workflow](#2-system-layered-architecture--workflow)
+- [2. System Layered Architecture](#2-system-layered-architecture)
 - [3. Quick Start (Installation, Usage & Configuration)](#3-quick-start-installation-usage--configuration)
 - [4. Built With AI Tooling & Models (Antigravity & Gemini 4)](#4-built-with-ai-tooling--models-antigravity--gemini-4)
 - [5. Project Structure](#5-project-structure)
@@ -48,8 +48,8 @@
 - **Dual Coordinate Systems**: Anchor the overlay either **relative to the browser viewport** (default) or **relative to the `<video>` player frame** (automatically tracking theater mode and window resizing).
 - **Synchronized Bilingual Font Scaling**: Clicking `A+` / `A-` on the overlay or dragging the font slider (12px–48px) scales both **translated subtitles and original English subtitles simultaneously in a `1 : 0.75` golden ratio** with zero debounce lag. Supports opacity, width, center/left text alignment, and hiding original text.
 
-### 1.5 Multi-Site Real-Time Video Subtitle Support
-- Beyond YouTube's pre-translation pipeline, LinguaFlow includes dedicated real-time DOM subtitle adapters for **Bilibili, Netflix, Prime Video, Disney+, Vimeo, TED, Coursera, Udemy, and X (Twitter)**, plus a generic heuristic detector for other HTML5 `<video>` sites.
+### 1.5 Strictly Scoped to YouTube · Zero Distraction Elsewhere
+- LinguaFlow activates **exclusively on YouTube video playback pages** (`/watch`, `/shorts`, `/live`, `/embed`). Switching to any other video website or returning to the YouTube home feed will never trigger or pop up subtitle overlays.
 
 ### UI Preview
 
@@ -59,43 +59,9 @@
 
 ---
 
-## 2. System Layered Architecture & Workflow
+## 2. System Layered Architecture
 
-### 2.1 End-to-End Business Workflow
-
-```mermaid
-flowchart TD
-    A["Open Video Page / YouTube SPA Navigation"] --> B{"YouTube Video &\nPre-Translate Enabled?"}
-
-    %% Generic Video Sites
-    B -- "No (Bilibili / Netflix / Generic Sites)" --> M["Observe Visible Caption DOM Container\nTranslate Live via Dual Engines & Render Overlay"]
-
-    %% YouTube Main Pipeline
-    B -- "Yes (Extract videoId)" --> C{"Query Local IndexedDB Cache\n(videoId + Engine + Target Lang)"}
-    C -- "1. Exact Translated Cache Hit" --> K["0 Network Calls · Load into Memory\nMount Directly onto <video> Timeline"]
-    C -- "2. Raw English Cache Hit Only" --> G
-
-    C -- "3. No Local Cache" --> D["3-Tier English Track Acquisition (MAIN World)"]
-    D --> D1["① Read Early document_start Intercepted /api/timedtext"]
-    D1 -- "Miss" --> D2["② Direct Fetch from captionTracks (Manual EN > Auto ASR)"]
-    D2 -- "Empty / Blocked by POT Signature" --> D3["③ Silently Activate Player CC Module\nIntercept POT-Signed Stream & Restore CC State"]
-
-    D1 -- "Success" --> F["Multi-Format Parser (JSON3 / SRV3 / VTT / SRT)\nWord-Pause & Clause-Marker Sentence Merging\nSave to IndexedDB raw_subtitles"]
-    D2 -- "Success" --> F
-    D3 -- "Success" --> F
-    D3 -- "No Server CC Available" --> E["Prompt No Track on Overlay\nAllow Local .srt/.vtt Import or Live CC Mode"]
-    E -- "Import Subtitle File" --> F
-
-    F --> G["Concurrent Pre-Translation Pool (Default: 25 cues/batch · 3 workers)"]
-    G --> H["Inject Bidirectional Context: Video Title + Prev 3 + Next 2 Lines\nCall LLM API (Compact Indexed JSON) or Google Translate"]
-    H --> I["In-Progress Batches: Push Live Progress Bar + Async Incremental Disk Save"]
-    I --> J["100% Complete: Instant Memory Push for Playback Mount + Final IndexedDB Commit"]
-    J --> K
-
-    K --> L["Sync via timeupdate / seeked Binary Search\nAuto-Hide Native CC · Shadow DOM Render (Synced Bilingual Font & Custom Position)"]
-```
-
-### 2.2 Chrome MV3 Three-Tier Isolated Architecture
+### Chrome MV3 Three-Tier Isolated Architecture
 
 ```mermaid
 flowchart LR

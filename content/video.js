@@ -1,9 +1,9 @@
 /**
- * 视频字幕翻译与 YouTube 预翻译缓存回挂
- * - YouTube 模式（优先）：检查本地 IndexedDB 缓存 → 若无缓存则自动下载英文字幕（人工 > ASR）
+ * YouTube 专属视频字幕翻译与预翻译缓存回挂
+ * - 仅在 YouTube 视频播放页（watch / shorts / embed / live）生效，其他视频网站不注入、不自动弹出浮层
+ * - 检查本地 IndexedDB 缓存 → 若无缓存则自动下载/截获英文字幕（人工 > ASR）
  *   → 调用大模型 API / Google 翻译提前批量翻译并持久化到本地 → 翻译完成后按时间轴挂回原视频同步播放
- * - 通用站点模式（Bilibili / Netflix / Vimeo / TED 等）：识别 DOM 字幕容器并实时翻译
- * - 译文浮层支持自由拖拽、键盘方向键微调、九宫格预设、视口/视频画面相对定位、字号/透明度/对齐自定义
+ * - 译文浮层支持自由拖拽、键盘方向键微调、九宫格预设、视口/视频画面相对定位、双语字号同步缩放与对齐自定义
  */
 (() => {
   const LT = globalThis.LT;
@@ -12,105 +12,30 @@
   LT.__videoLoaded = true;
 
   /* ---------------------------------------------------------------- */
-  /* 站点适配表                                                        */
+  /* YouTube 站点与视频页判定                                           */
   /* ---------------------------------------------------------------- */
-  const SITES = [
-    {
-      id: 'youtube',
-      label: 'YouTube',
-      test: (h) => /(^|\.)youtube\.com$/.test(h) || /(^|\.)youtube-nocookie\.com$/.test(h),
-      container: ['.ytp-caption-window-container', '.caption-window'],
-      segments: '.ytp-caption-segment',
-      video: 'video.html5-main-video, video'
-    },
-    {
-      id: 'bilibili',
-      label: '哔哩哔哩',
-      test: (h) => /(^|\.)bilibili\.com$/.test(h) || /(^|\.)b23\.tv$/.test(h),
-      container: [
-        '.bpx-player-subtitle-panel-text',
-        '.bpx-player-subtitle-wrap',
-        '.bilibili-player-video-subtitle'
-      ],
-      segments: '.bpx-player-subtitle-panel-text span, .bilibili-player-video-subtitle span',
-      video: 'video'
-    },
-    {
-      id: 'netflix',
-      label: 'Netflix',
-      test: (h) => /(^|\.)netflix\.com$/.test(h),
-      container: ['.player-timedtext-text-container', '.player-timedtext'],
-      segments: '.player-timedtext-text-container span',
-      video: 'video'
-    },
-    {
-      id: 'primevideo',
-      label: 'Prime Video',
-      test: (h) => /(^|\.)primevideo\.com$/.test(h) || /(^|\.)amazon\.com$/.test(h),
-      container: ['.atvwebplayersdk-captions-text', '[class*="captionsText"]'],
-      segments: '',
-      video: 'video'
-    },
-    {
-      id: 'disney',
-      label: 'Disney+',
-      test: (h) => /(^|\.)disneyplus\.com$/.test(h),
-      container: ['.dss-subtitle-renderer-cue-window', '[class*="subtitle-renderer"]'],
-      segments: '',
-      video: 'video'
-    },
-    {
-      id: 'vimeo',
-      label: 'Vimeo',
-      test: (h) => /(^|\.)vimeo\.com$/.test(h),
-      container: ['.vp-captions', '.vp-caption-text', '[class*="caption"]'],
-      segments: '',
-      video: 'video'
-    },
-    {
-      id: 'ted',
-      label: 'TED',
-      test: (h) => /(^|\.)ted\.com$/.test(h),
-      container: ['[class*="captions"]', '[data-testid*="caption"]'],
-      segments: '',
-      video: 'video'
-    },
-    {
-      id: 'coursera',
-      label: 'Coursera',
-      test: (h) => /(^|\.)coursera\.org$/.test(h),
-      container: ['[data-testid="caption-line"]', '[class*="caption"]'],
-      segments: '',
-      video: 'video'
-    },
-    {
-      id: 'udemy',
-      label: 'Udemy',
-      test: (h) => /(^|\.)udemy\.com$/.test(h),
-      container: ['[class*="well--text-cue"]', '[class*="caption-cue"]'],
-      segments: '',
-      video: 'video'
-    },
-    {
-      id: 'twitter',
-      label: 'X',
-      test: (h) => /(^|\.)(x|twitter)\.com$/.test(h),
-      container: ['[class*="caption"]', '[data-testid*="caption"]'],
-      segments: '',
-      video: 'video'
-    }
-  ];
+  const YT_SITE = {
+    id: 'youtube',
+    label: 'YouTube',
+    container: ['.ytp-caption-window-container', '.caption-window'],
+    segments: '.ytp-caption-segment',
+    video: 'video.html5-main-video, video'
+  };
 
-  const GENERIC_SITE = { id: 'generic', label: '通用识别', test: () => false, container: [], segments: '', video: 'video' };
+  function isYoutubeHost() {
+    return /(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(location.hostname);
+  }
 
   function extractYoutubeVideoId() {
     try {
       const u = new URL(location.href);
-      // 本地测试参数（用于在非 youtube 域名下端到端测试预翻译回挂管线）
+      // 本地测试参数（用于在本地自动化测试中端到端验证 YouTube 预翻译回挂管线）
       const mockVid = u.searchParams.get('yt_v');
-      if (mockVid) return mockVid.trim();
+      if (mockVid && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) {
+        return mockVid.trim();
+      }
 
-      if (!/(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(u.hostname)) return '';
+      if (!isYoutubeHost()) return '';
       if (u.pathname === '/watch') return (u.searchParams.get('v') || '').trim();
       const m = /^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{6,})/.exec(u.pathname);
       return m ? m[1] : '';
@@ -119,13 +44,11 @@
     }
   }
 
-  function detectSite() {
-    const host = location.hostname;
-    if (extractYoutubeVideoId()) return SITES[0];
-    return SITES.find((s) => s.test(host)) || GENERIC_SITE;
+  function isSupportedYoutubeVideoPage() {
+    return !!extractYoutubeVideoId();
   }
 
-  const site = detectSite();
+  const site = YT_SITE;
 
   /* ---------------------------------------------------------------- */
   /* 状态                                                              */
@@ -1008,39 +931,7 @@
         if (scored[0]?.score > 0) return scored[0].n;
       }
     }
-
-    const patterns = [
-      '[class*="caption"]', '[id*="caption"]',
-      '[class*="subtitle"]', '[id*="subtitle"]',
-      '[class*="subtitles"]', '[class*="cue"]',
-      '[class*="text-track"]', '[data-testid*="caption"]'
-    ];
-    let pool = [];
-    try {
-      pool = Array.from(document.querySelectorAll(patterns.join(',')));
-    } catch {
-      pool = [];
-    }
-
-    const candidates = pool
-      .filter((n) => n !== video && !n.contains(video) && hasText(n) && isVisible(n))
-      .filter((n) => {
-        const r = n.getBoundingClientRect();
-        const inside =
-          r.left >= vRect.left - 40 &&
-          r.right <= vRect.right + 40 &&
-          r.top >= vRect.top - 40 &&
-          r.bottom <= vRect.bottom + 40;
-        const lowerHalf = r.top > vRect.top + vRect.height * 0.35;
-        return inside && lowerHalf && r.height < vRect.height * 0.6;
-      })
-      .map((n) => {
-        const r = n.getBoundingClientRect();
-        return { n, area: r.width * r.height, len: (n.textContent || '').trim().length };
-      })
-      .sort((a, b) => a.area - b.area || b.len - a.len);
-
-    return candidates[0]?.n || null;
+    return null;
   }
 
   function extractText(root) {
@@ -1156,6 +1047,10 @@
   /* ---------------------------------------------------------------- */
   function tick() {
     if (!state.started) return;
+    if (!isSupportedYoutubeVideoPage()) {
+      stop();
+      return;
+    }
     const settings = LT.settings || {};
     const v = settings.video || {};
 
@@ -1237,12 +1132,13 @@
   /* ---------------------------------------------------------------- */
   function start() {
     if (state.started) return;
+    if (!isSupportedYoutubeVideoPage()) return;
     state.started = true;
     state.sig = `${LT.settings?.engine || 'google'}|${LT.settings?.targetLang || 'zh-CN'}|${LT.settings?.video?.ytPretranslate !== false}`;
     ensureUI();
     state.timer = setInterval(tick, TICK_MS);
     tick();
-    LT.log(`视频字幕翻译已启动：${site.label}`);
+    LT.log(`YouTube 字幕翻译已启动`);
   }
 
   function stop() {
@@ -1265,6 +1161,10 @@
   }
 
   function maybeStart() {
+    if (!isSupportedYoutubeVideoPage()) {
+      if (state.started) stop();
+      return;
+    }
     const settings = LT.settings || {};
     const v = settings.video || {};
     if (!settings.enabled || v.enabled === false) {
@@ -1275,7 +1175,7 @@
       if (state.started) stop();
       return;
     }
-    if (pickVideo() || extractYoutubeVideoId()) start();
+    start();
   }
 
   /* ---------------------------------------------------------------- */
@@ -1284,7 +1184,8 @@
   LT.videoStatus = () => ({
     site: site.id,
     siteLabel: site.label,
-    hasVideo: !!(pickVideo() || extractYoutubeVideoId()),
+    supportedSite: isYoutubeHost() || isSupportedYoutubeVideoPage(),
+    hasVideo: isSupportedYoutubeVideoPage(),
     started: state.started,
     active: state.active,
     error: state.lastError,
@@ -1297,13 +1198,17 @@
   });
 
   LT.videoToggle = () => {
+    if (!isSupportedYoutubeVideoPage()) {
+      LT.toast('当前仅支持在 YouTube 视频播放页开启字幕翻译');
+      return;
+    }
     const v = LT.settings?.video || {};
     const next = !(v.enabled !== false && state.started);
     state.forced = next;
     LT.setSettings({ video: { enabled: next } }).then(() => {
       if (next) start();
       else stop();
-      LT.toast(next ? `已开启 ${site.label} 字幕翻译` : '已关闭字幕翻译');
+      LT.toast(next ? '已开启 YouTube 字幕翻译' : '已关闭字幕翻译');
     });
   };
 

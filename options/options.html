@@ -118,15 +118,15 @@
 
     <!-- 3. 视频字幕与 YouTube 预翻译 -->
     <section class="card" id="card-video">
-      <h2>视频字幕翻译与自定义位置</h2>
+      <h2>YouTube 视频字幕翻译与自定义位置</h2>
       <p class="desc">
-        在 YouTube 上默认<strong>优先下载英文字幕轨（人工英文字幕 &gt; 自动生成 ASR 字幕）</strong>，使用选定引擎提前整轨翻译并持久化到本地缓存，
-        翻译完成后自动按时间轴挂回原视频播放；再次打开该视频时自动从本地缓存秒级回挂。其他视频站点（Bilibili、Netflix、TED 等）自动使用实时字幕抓取翻译。
+        专注支持 <strong>YouTube 视频播放页</strong>（切换到其他视频网站时不会注入或自动弹出字幕浮层）：默认<strong>优先下载英文字幕轨（人工英文字幕 &gt; 自动生成 ASR 字幕）</strong>，使用选定引擎提前整轨翻译并持久化到本地缓存，
+        翻译完成后自动按时间轴挂回原视频播放；再次打开该视频时自动从本地缓存秒级回挂。
       </p>
 
       <div class="switch-row">
         <div>
-          <strong>开启视频字幕翻译</strong>
+          <strong>开启 YouTube 字幕翻译</strong>
           <span>总开关（快捷键 Alt+V）</span>
         </div>
         <label class="switch"><input type="checkbox" id="videoEnabled" /><span class="track"><span class="knob"></span></span></label>
@@ -134,8 +134,8 @@
 
       <div class="switch-row">
         <div>
-          <strong>自动识别视频网站</strong>
-          <span>关闭后仅在你手动触发（Alt+V）时启用</span>
+          <strong>进入 YouTube 视频页时自动启动</strong>
+          <span>关闭后仅在 YouTube 视频页手动按 Alt+V 时才弹出字幕浮层</span>
         </div>
         <label class="switch"><input type="checkbox" id="videoAuto" /><span class="track"><span class="knob"></span></span></label>
       </div>

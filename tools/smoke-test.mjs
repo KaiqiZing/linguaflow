@@ -434,7 +434,25 @@ async function main() {
       })()`);
     }
 
-    // 打开普通视频测试页（验证 Google 翻译引擎 + 通用站点 DOM 字幕 + 自定义拖拽位置）
+    // 通过扩展设置页发送 LT_TEST_ENGINE 验证 Google 翻译引擎在后台正常可用
+    const initTargets = await jsonList();
+    const initOpt = initTargets.find((t) => t.type === 'page' && t.url.includes('/options/options.html'));
+    if (initOpt) {
+      const optTmp = new Cdp(initOpt.webSocketDebuggerUrl);
+      await optTmp.ready();
+      await optTmp.send('Runtime.enable');
+      const googleRes = await optTmp.eval(
+        `chrome.runtime.sendMessage({ type: 'LT_TEST_ENGINE', engine: 'google' })`
+      );
+      check(
+        'Google 翻译引擎可用（可正常将英文翻译为中文）',
+        !!googleRes?.ok && HAN.test(googleRes?.results?.[0] || ''),
+        googleRes?.results?.[0] || googleRes?.error || ''
+      );
+      optTmp.close();
+    }
+
+    // 1) 打开非 YouTube 视频页面（含 <video> 与 .caption-window）：确认绝不自动跳出翻译字幕浮层！
     const pageTargets = (await jsonList()).filter((t) => t.type === 'page');
     const blank = pageTargets.find((t) => t.url === 'about:blank') || pageTargets[0];
     const page = new Cdp(blank.webSocketDebuggerUrl);
@@ -442,123 +460,24 @@ async function main() {
     await page.send('Runtime.enable');
     await page.send('Page.enable');
     await page.send('Page.navigate', { url: PAGE_URL });
-    await sleep(500);
+    await sleep(1100);
 
-    // 1) 视频浮层 + Google 翻译
-    let overlay = null;
-    for (let i = 0; i < 20; i++) {
-      await sleep(400);
-      overlay = await page.eval(`(() => {
-        const host = document.getElementById('lt-video-host');
-        if (!host) return null;
-        const q = (s) => host.shadowRoot?.querySelector(s);
-        const wrap = q('.wrap');
-        return {
-          site: q('.site')?.textContent || '',
-          orig: (q('.orig')?.textContent || '').trim(),
-          trans: (q('.trans')?.textContent || '').trim(),
-          err: (q('.err')?.textContent || '').trim(),
-          pos: wrap ? [wrap.style.left, wrap.style.top, wrap.style.transform, wrap.style.width].join(' | ') : ''
-        };
-      })()`);
-      if (overlay && HAN.test(overlay.trans)) break;
-    }
-    check('内容脚本注入并创建视频浮层', !!overlay, overlay ? `站点=${overlay.site || '(通用)'}` : '');
-    check('Google 翻译引擎可用（字幕翻译为中文）', !!overlay && HAN.test(overlay.trans), overlay?.trans || overlay?.err || '');
-    check('浮层位置样式已应用', !!overlay && /%/g.test(overlay.pos || ''), overlay?.pos || '');
-
-    // 1.1) 拖拽浮层 → 自定义位置变化并被持久化
-    const bar = await page.eval(`(() => {
-      const b = document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.bar');
-      if (!b) return null;
-      const r = b.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2, vw: innerWidth, vh: innerHeight };
-    })()`);
-    if (bar) {
-      const tx = Math.round(bar.vw * 0.28);
-      const ty = Math.round(bar.vh * 0.42);
-      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bar.x, y: bar.y, button: 'left', buttons: 1, clickCount: 1 });
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tx, y: ty, button: 'left', buttons: 1 });
-      await sleep(120);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tx + 4, y: ty + 4, button: 'left', buttons: 1 });
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tx + 4, y: ty + 4, button: 'left', buttons: 1 });
-      await sleep(1100);
-
-      const moved = await page.eval(`(() => {
-        const w = document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.wrap');
-        return { left: w?.style.left, top: w?.style.top, transform: w?.style.transform };
-      })()`);
-      const leftPct = parseFloat(moved?.left || '0');
-      const topPct = parseFloat(moved?.top || '0');
-      const dragged = Math.abs(leftPct - 28) < 4 && Math.abs(topPct - 42) < 4;
-      check('拖拽浮层可自由调整自定义位置', dragged, `left=${moved?.left} top=${moved?.top}`);
-
-      let saved = null;
-      for (let i = 0; i < 12; i++) {
-        await sleep(350);
-        saved = await sw.eval(`(async () => {
-          const s = await chrome.storage.local.get('lt_settings');
-          return s.lt_settings?.video?.position || null;
-        })()`);
-        if (saved && Math.abs(Number(saved.x) - leftPct) < 4 && Math.abs(Number(saved.y) - topPct) < 4) break;
-      }
-      const persisted = saved && Math.abs(Number(saved.x) - leftPct) < 4 && Math.abs(Number(saved.y) - topPct) < 4;
-      check('自定义位置已持久化到本地设置', persisted, JSON.stringify(saved));
-    }
-
-    // 1.2) 点击 A+ / A- 时中文译文与英文原文同步缩放验证
-    const fontScale = await page.eval(`(() => {
-      const root = document.getElementById('lt-video-host')?.shadowRoot;
-      if (!root) return null;
-      const orig = root.querySelector('.orig');
-      const trans = root.querySelector('.trans');
-      const plus = root.querySelector('[data-act="font+"]');
-      const minus = root.querySelector('[data-act="font-"]');
-      const beforeTrans = parseFloat(trans.style.fontSize);
-      const beforeOrig = parseFloat(orig.style.fontSize);
-      // 连续点击两次 A+（测试无防抖延迟实时连点）
-      plus.click();
-      plus.click();
-      const upTrans = parseFloat(trans.style.fontSize);
-      const upOrig = parseFloat(orig.style.fontSize);
-      // 点击一次 A-
-      minus.click();
-      const downTrans = parseFloat(trans.style.fontSize);
-      const downOrig = parseFloat(orig.style.fontSize);
-      return { beforeTrans, beforeOrig, upTrans, upOrig, downTrans, downOrig };
-    })()`);
-    check(
-      '点击 A+ / A- 时译文（中文）与原字幕（英文）字号实时同步缩放',
-      !!fontScale &&
-        fontScale.upTrans > fontScale.beforeTrans &&
-        fontScale.upOrig > fontScale.beforeOrig &&
-        fontScale.downTrans < fontScale.upTrans &&
-        fontScale.downOrig < fontScale.upOrig,
-      `译文:${fontScale?.beforeTrans}->${fontScale?.upTrans}->${fontScale?.downTrans}px | 原文:${fontScale?.beforeOrig}->${fontScale?.upOrig}->${fontScale?.downOrig}px`
-    );
-
-    // 2) 确认划词与整页翻译已彻底移除
-    await page.eval(`(() => {
-      const node = document.getElementById('sample');
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const sel = getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-      return true;
-    })()`);
-    await sleep(250);
-    const removedCleanly = await page.eval(`(() => ({
-      noSelectionHost: !document.getElementById('lt-selection-host'),
-      noPageNodes: document.querySelectorAll('lt-tr').length === 0
+    const nonYtCheck = await page.eval(`(() => ({
+      hasVideoEl: !!document.querySelector('video'),
+      hasVideoOverlay: !!document.getElementById('lt-video-host'),
+      hasSelectionHost: !!document.getElementById('lt-selection-host'),
+      hasPageNodes: document.querySelectorAll('lt-tr').length > 0
     }))()`);
     check(
-      '划词与整页翻译功能已干净移除（选中文本无气泡浮层弹出）',
-      !!removedCleanly?.noSelectionHost && !!removedCleanly?.noPageNodes
+      '非 YouTube 视频网站绝不自动跳出翻译字幕浮层（且无划词/整页残留）',
+      nonYtCheck.hasVideoEl === true &&
+        nonYtCheck.hasVideoOverlay === false &&
+        nonYtCheck.hasSelectionHost === false &&
+        nonYtCheck.hasPageNodes === false,
+      JSON.stringify(nonYtCheck)
     );
 
-    // 3) 核心新增链路：切换为大模型 API -> 打开 YouTube 英文音轨视频（无开启 CC）
+    // 2) 核心主链路：切换为大模型 API -> 打开 YouTube 英文音轨视频（无开启 CC）
     //    -> 优先下载英文字幕 -> 语义合句 -> 大模型提前翻译 -> 存本地缓存 -> 挂回原视频时间轴播放
     await sw.eval(`(async () => {
       const { lt_settings } = await chrome.storage.local.get('lt_settings');
@@ -593,6 +512,81 @@ async function main() {
       ytMounted = { badge, status: st?.video || null };
       if (ytMounted.status?.ytPhase === 'mounted') break;
     }
+
+    // 2.1) 在 YouTube 视频浮层上验证位置样式、自由拖拽自定义位置持久化与中英双语字号实时同步缩放
+    const posStr = await page.eval(`(() => {
+      const wrap = document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.wrap');
+      return wrap ? [wrap.style.left, wrap.style.top, wrap.style.transform, wrap.style.width].join(' | ') : '';
+    })()`);
+    check('YouTube 视频页成功创建字幕浮层并应用位置样式', /%/g.test(posStr), posStr);
+
+    const bar = await page.eval(`(() => {
+      const b = document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.bar');
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, vw: innerWidth, vh: innerHeight };
+    })()`);
+    if (bar) {
+      const tx = Math.round(bar.vw * 0.28);
+      const ty = Math.round(bar.vh * 0.42);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bar.x, y: bar.y, button: 'left', buttons: 1, clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tx, y: ty, button: 'left', buttons: 1 });
+      await sleep(120);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tx + 4, y: ty + 4, button: 'left', buttons: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tx + 4, y: ty + 4, button: 'left', buttons: 1 });
+      await sleep(1000);
+
+      const moved = await page.eval(`(() => {
+        const w = document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.wrap');
+        return { left: w?.style.left, top: w?.style.top };
+      })()`);
+      const leftPct = parseFloat(moved?.left || '0');
+      const topPct = parseFloat(moved?.top || '0');
+      check('拖拽浮层可自由调整自定义位置', Math.abs(leftPct - 28) < 4 && Math.abs(topPct - 42) < 4, `left=${moved?.left} top=${moved?.top}`);
+
+      let saved = null;
+      for (let i = 0; i < 12; i++) {
+        await sleep(300);
+        saved = await sw.eval(`(async () => {
+          const s = await chrome.storage.local.get('lt_settings');
+          return s.lt_settings?.video?.position || null;
+        })()`);
+        if (saved && Math.abs(Number(saved.x) - leftPct) < 4 && Math.abs(Number(saved.y) - topPct) < 4) break;
+      }
+      check(
+        '自定义位置已持久化到本地设置',
+        !!(saved && Math.abs(Number(saved.x) - leftPct) < 4 && Math.abs(Number(saved.y) - topPct) < 4),
+        JSON.stringify(saved)
+      );
+    }
+
+    const fontScale = await page.eval(`(() => {
+      const root = document.getElementById('lt-video-host')?.shadowRoot;
+      if (!root) return null;
+      const orig = root.querySelector('.orig');
+      const trans = root.querySelector('.trans');
+      const plus = root.querySelector('[data-act="font+"]');
+      const minus = root.querySelector('[data-act="font-"]');
+      const beforeTrans = parseFloat(trans.style.fontSize);
+      const beforeOrig = parseFloat(orig.style.fontSize);
+      plus.click();
+      plus.click();
+      const upTrans = parseFloat(trans.style.fontSize);
+      const upOrig = parseFloat(orig.style.fontSize);
+      minus.click();
+      const downTrans = parseFloat(trans.style.fontSize);
+      const downOrig = parseFloat(orig.style.fontSize);
+      return { beforeTrans, beforeOrig, upTrans, upOrig, downTrans, downOrig };
+    })()`);
+    check(
+      '点击 A+ / A- 时译文（中文）与原字幕（英文）字号实时同步缩放',
+      !!fontScale &&
+        fontScale.upTrans > fontScale.beforeTrans &&
+        fontScale.upOrig > fontScale.beforeOrig &&
+        fontScale.downTrans < fontScale.upTrans &&
+        fontScale.downOrig < fontScale.upOrig,
+      `译文:${fontScale?.beforeTrans}->${fontScale?.upTrans}->${fontScale?.downTrans}px | 原文:${fontScale?.beforeOrig}->${fontScale?.upOrig}->${fontScale?.downOrig}px`
+    );
 
     check(
       'YouTube 无开启 CC 时自动优先下载英文字幕轨 (json3)',
@@ -666,6 +660,12 @@ async function main() {
         llmCalls === 1,
       `徽标=${cacheMounted?.badge}, 累计下载=${timedtextDownloads}, 累计LLM=${llmCalls}`
     );
+
+    // 4.2) 从 YouTube 视频页切换到其他视频网站页面（或 SPA 退回无视频播放页）时，不自动跳出且自动销毁浮层
+    await page.eval(`history.pushState({}, '', '/feed/trending')`);
+    await sleep(700);
+    const dismissedOnNonWatch = await page.eval(`!document.getElementById('lt-video-host')`);
+    check('离开 YouTube 视频播放页或切换到其他视频页面时自动收起字幕浮层', dismissedOnNonWatch);
 
     // 4.5) 专门验证「只有英文音轨、直连无 pot 返回空、需自动触发 YouTube CC 加载并拦截 srv3 自动字幕」场景
     await page.send('Page.navigate', { url: YT_CC_ONLY_URL });
