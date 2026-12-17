@@ -68,12 +68,12 @@ h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .field > label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--ink-2); }
 .field-row { display: flex; gap: 14px; }
 
-input[type="text"], input[type="password"], select {
+input[type="text"], input[type="password"], input[type="search"], select {
   width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
   font-family: inherit; font-size: 13px; color: var(--ink); background: #fbfcfe;
   transition: border-color .15s, box-shadow .15s;
 }
-input[type="text"]:focus, input[type="password"]:focus, select:focus {
+input[type="text"]:focus, input[type="password"]:focus, input[type="search"]:focus, select:focus {
   outline: none; border-color: var(--blue); background: #fff;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
 }
@@ -107,11 +107,24 @@ input[type="text"]:focus, input[type="password"]:focus, select:focus {
 .cache-hd { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .cache-hd .desc { margin-bottom: 10px; }
 .cache-actions { display: flex; gap: 8px; flex: none; }
+.cache-cap-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 9px 12px; margin-bottom: 10px; background: #f8fafc;
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.cache-cap-row label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.cache-cap-row select { max-width: 380px; padding: 6px 10px; font-size: 12.5px; background: #fff; }
+.cache-toolbar {
+  display: flex; gap: 8px; margin-bottom: 10px; align-items: center;
+}
+.cache-toolbar.hidden { display: none; }
+.cache-search { flex: 1; min-width: 180px; padding: 7px 11px !important; font-size: 12.5px !important; background: #fff !important; }
+.cache-select { width: auto !important; min-width: 136px; padding: 7px 10px !important; font-size: 12.5px !important; background: #fff !important; }
 .cache-list {
   border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fbfcfe;
-  max-height: 340px; overflow-y: auto;
+  max-height: 460px; overflow-y: auto;
 }
-.cache-empty { padding: 20px 16px; text-align: center; font-size: 12.5px; color: var(--ink-3); }
+.cache-empty { padding: 22px 16px; text-align: center; font-size: 12.5px; color: var(--ink-3); }
 .cache-item {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 14px; border-bottom: 1px solid #eef2f7; background: #fff;
@@ -122,8 +135,11 @@ input[type="text"]:focus, input[type="password"]:focus, select:focus {
   font-size: 13px; font-weight: 600; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.cache-title a { color: inherit; text-decoration: none; }
+.cache-title a:hover { color: var(--blue); text-decoration: underline; }
+.cache-vid { font-family: "SF Mono", Consolas, monospace; font-size: 11px; color: var(--ink-3); }
 .cache-meta {
-  font-size: 11.5px; color: var(--ink-3); margin-top: 2px;
+  font-size: 11.5px; color: var(--ink-3); margin-top: 3px;
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
 .pill {
@@ -133,6 +149,17 @@ input[type="text"]:focus, input[type="password"]:focus, select:focus {
 .pill.ok { background: #ecfdf5; color: #047857; }
 .pill.warn { background: #fffbeb; color: #b45309; }
 .cache-ops { display: flex; gap: 6px; flex: none; }
+.cache-pager {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 10px; padding-top: 4px; flex-wrap: wrap;
+}
+.cache-pager.hidden { display: none; }
+.pager-left, .pager-right { display: flex; align-items: center; gap: 8px; }
+.pager-select {
+  width: auto !important; padding: 5px 9px !important; font-size: 12px !important;
+  border-radius: 7px !important; background: #fff !important; cursor: pointer;
+}
+.pager-count { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 
 .test-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
 .test-result { font-size: 12px; color: var(--ink-3); min-height: 18px; }
@@ -242,4 +269,6 @@ kbd {
   .field-row { flex-direction: column; gap: 0; }
   .pos-area { flex-direction: column; }
   .pos-grid { grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .cache-cap-row, .cache-toolbar { flex-direction: column; align-items: stretch; }
+  .cache-cap-row select, .cache-select { max-width: none; width: 100% !important; }
 }

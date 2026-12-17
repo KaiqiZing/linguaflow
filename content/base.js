@@ -24,6 +24,7 @@
       ytHideNativeCC: true,
       ytBatchSize: 25,
       ytConcurrency: 3,
+      cacheMaxVideos: 0,
       position: { preset: 'bottom-center', x: 50, y: 82, width: 62 },
       lockPosition: false
     }

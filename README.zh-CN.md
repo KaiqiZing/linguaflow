@@ -6,7 +6,7 @@
 ![Zero Dependencies](https://img.shields.io/badge/Build-Zero_Dependencies-059669)
 ![Built with Antigravity](https://img.shields.io/badge/Built_with-Google_Antigravity-6d28d9)
 ![Powered by Gemini 4](https://img.shields.io/badge/Model-Gemini_4-1d4ed8)
-![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-20%2F20_Passing-10b981)
+![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-21%2F21_Passing-10b981)
 
 **LinguaFlow** 是一款基于 Chrome Manifest V3、零第三方运行时依赖、无需构建即可加载的 **YouTube 专属视频字幕翻译扩展**。它专为观看 **YouTube 英文音轨视频**打造（在其他视频网站不会注入或自动跳出字幕浮层，零打扰）：支持**优先下载/截获整轨英文字幕 → 大模型 API 或 Google 翻译多路并发提前整轨翻译 → 本地 IndexedDB 持久化缓存 → 秒级自动挂回原视频时间轴同步播放**，并提供高度自由的字幕浮层位置自定义与中英双语联动排版。
 
@@ -37,7 +37,7 @@
 ### 2. 本地持久化缓存与秒级回挂
 - **原字幕与译文双表持久化**：基于扩展域 **IndexedDB**（`linguaflow_subtitle_db`）将下载的英文字幕与多引擎译文全量持久化到本地磁盘，不受 Service Worker 休眠、刷新网页或重启浏览器影响。
 - **零网络请求秒级回挂**：再次打开或通过 YouTube SPA 路由切换回已缓存视频时，**0 重复下载、0 重复翻译调用**，直接从本地缓存载入内存秒级挂回播放。
-- **断点续传与双语 SRT 导出**：后台每完成一批翻译即异步增量落盘；在插件弹窗或高级设置页可查看所有缓存视频统计、单条删除、清空缓存，或**一键导出标准中英双语 `.srt` 字幕文件**。
+- **大规模缓存检索、分页与 LRU 容量淘汰**：针对 `100+ ~ 1000+` 部视频场景，设置页内置轻量内存摘要索引与服务端分页切片（支持按标题/`videoId`/模型实时搜索、类型与状态下拉过滤、多维排序、每页条数与页码下拉直达，以及可选的最近 `100 ~ 3000` 部视频 LRU 自动保留上限）；支持单条删除、清空缓存或**一键导出标准中英双语 `.srt` 字幕文件**。
 
 ### 3. 大模型 API 与 Google 翻译双引擎高速驱动
 - **双引擎无缝切换**：默认内置免配置的 **Google 在线翻译**，开箱即用；支持接入任意兼容 OpenAI `/chat/completions` 协议的**大模型 API**（OpenAI、Gemini、DeepSeek、Moonshot、通义千问、智谱、本地 Ollama / vLLM 等）。

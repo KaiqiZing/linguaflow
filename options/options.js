@@ -52,7 +52,18 @@ const ui = {
   videoLock: $('videoLock'),
 
   cacheSummary: $('cacheSummary'),
+  cacheMaxVideos: $('cacheMaxVideos'),
+  cacheToolbar: $('cacheToolbar'),
+  cacheSearch: $('cacheSearch'),
+  cacheFilter: $('cacheFilter'),
+  cacheSort: $('cacheSort'),
   cacheList: $('cacheList'),
+  cachePager: $('cachePager'),
+  cachePageSize: $('cachePageSize'),
+  cacheMatchInfo: $('cacheMatchInfo'),
+  btnPrevPage: $('btnPrevPage'),
+  btnNextPage: $('btnNextPage'),
+  cachePageSelect: $('cachePageSelect'),
   btnRefreshCache: $('btnRefreshCache'),
   btnClearCache: $('btnClearCache'),
 
@@ -160,13 +171,23 @@ function render() {
   ui.videoOpacityVal.textContent = `${Math.round((Number(v.opacity) || 0.82) * 100)}%`;
   ui.videoWidth.value = v.position?.width || 62;
   ui.videoWidthVal.textContent = `${v.position?.width || 62}%`;
+  ui.cacheMaxVideos.value = String(Number(v.cacheMaxVideos) || 0);
 
   renderPosition();
 }
 
 /* ------------------------------------------------------------------ */
-/* 本地字幕缓存管理                                                     */
+/* 本地字幕缓存管理（支持 1000+ 大规模搜索、筛选、分页与 LRU 容量上限）  */
 /* ------------------------------------------------------------------ */
+const cacheViewState = {
+  query: '',
+  filter: 'all',
+  sort: 'recent',
+  page: 1,
+  pageSize: 10,
+  totalPages: 1
+};
+
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
@@ -182,16 +203,63 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function renderPagerOptions(currentPage, totalPages) {
+  // 当总页数极多（例如 > 500 页）时，下拉框仍可流畅渲染前 500 页或全量页码
+  const opts = [];
+  for (let p = 1; p <= totalPages; p += 1) {
+    opts.push(`<option value="${p}"${p === currentPage ? ' selected' : ''}>第 ${p} / ${totalPages} 页</option>`);
+  }
+  ui.cachePageSelect.innerHTML = opts.join('');
+}
+
 async function loadCacheList() {
   try {
-    const res = await chrome.runtime.sendMessage({ type: 'LT_SUB_LIST_CACHES' });
+    const res = await chrome.runtime.sendMessage({
+      type: 'LT_SUB_LIST_CACHES',
+      query: cacheViewState.query,
+      filter: cacheViewState.filter,
+      sort: cacheViewState.sort,
+      page: cacheViewState.page,
+      pageSize: cacheViewState.pageSize
+    });
     if (!res?.ok) throw new Error(res?.error || '读取缓存失败');
 
-    const { items = [], rawCount = 0, transCount = 0, totalBytes = 0 } = res;
-    ui.cacheSummary.textContent = `已缓存英文字幕 ${rawCount} 部 · 译文字幕 ${transCount} 份 · 共占用 ${formatBytes(totalBytes)}（播放对应视频时自动从本地缓存回挂）`;
+    const {
+      items = [],
+      totalItems = 0,
+      filteredCount = 0,
+      page = 1,
+      totalPages = 1,
+      rawCount = 0,
+      transCount = 0,
+      totalBytes = 0
+    } = res;
+
+    cacheViewState.page = page;
+    cacheViewState.totalPages = totalPages;
+
+    const maxCap = Number(settings.video?.cacheMaxVideos) || 0;
+    const capHint = maxCap > 0 ? ` · 上限最近 ${maxCap} 部` : '';
+    ui.cacheSummary.textContent = `已缓存英文字幕 ${rawCount} 部 · 译文字幕 ${transCount} 份 · 共占用 ${formatBytes(totalBytes)}${capHint}（播放对应视频时自动从本地缓存回挂）`;
+
+    // 没有任何缓存数据时隐藏搜索筛选栏与分页栏
+    const hasAnyCache = totalItems > 0;
+    ui.cacheToolbar.classList.toggle('hidden', !hasAnyCache);
+    ui.cachePager.classList.toggle('hidden', !hasAnyCache);
+
+    if (!hasAnyCache) {
+      ui.cacheList.innerHTML = `<div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 英文视频后将自动下载、翻译并缓存到此处。</div>`;
+      return;
+    }
+
+    ui.cacheMatchInfo.textContent =
+      filteredCount === totalItems ? `共 ${totalItems} 条记录` : `筛选匹配 ${filteredCount} / ${totalItems} 条`;
+    ui.btnPrevPage.disabled = page <= 1;
+    ui.btnNextPage.disabled = page >= totalPages;
+    renderPagerOptions(page, totalPages);
 
     if (!items.length) {
-      ui.cacheList.innerHTML = `<div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 英文视频后将自动下载、翻译并缓存到此处。</div>`;
+      ui.cacheList.innerHTML = `<div class="cache-empty">没有符合当前搜索或筛选条件的缓存记录。</div>`;
       return;
     }
 
@@ -211,17 +279,22 @@ async function loadCacheList() {
               : `<span class="pill warn">部分 ${item.translatedCount}/${item.totalCount}</span>`;
         const trackType = item.isAsr ? '自动英字 (ASR)' : '人工英字';
         const timeStr = item.updatedAt ? new Date(item.updatedAt).toLocaleString() : '';
+        const isYtId = /^[A-Za-z0-9_-]{8,15}$/.test(item.videoId);
+        const titleHtml = isYtId
+          ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || item.videoId)}</a>`
+          : escapeHtml(item.title || item.videoId);
 
         return `
           <div class="cache-item" data-key="${escapeHtml(item.cacheKey)}" data-vid="${escapeHtml(item.videoId)}">
             <div class="cache-main">
-              <div class="cache-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.videoId)}</div>
+              <div class="cache-title" title="${escapeHtml(item.title)}">${titleHtml}</div>
               <div class="cache-meta">
                 ${statusPill}
                 <span class="pill">${engLabel}</span>
                 ${item.targetLang ? `<span>→ ${escapeHtml(item.targetLang)}</span>` : ''}
                 <span>· ${trackType}</span>
                 <span>· ${formatBytes(item.sizeBytes)}</span>
+                <span class="cache-vid">· ID: ${escapeHtml(item.videoId)}</span>
                 <span>· ${escapeHtml(timeStr)}</span>
               </div>
             </div>
@@ -236,6 +309,67 @@ async function loadCacheList() {
     ui.cacheSummary.textContent = '读取本地缓存失败：' + (e?.message || e);
   }
 }
+
+let searchTimer = null;
+ui.cacheSearch.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    cacheViewState.query = ui.cacheSearch.value.trim();
+    cacheViewState.page = 1;
+    loadCacheList();
+  }, 150);
+});
+
+ui.cacheFilter.addEventListener('change', () => {
+  cacheViewState.filter = ui.cacheFilter.value;
+  cacheViewState.page = 1;
+  loadCacheList();
+});
+
+ui.cacheSort.addEventListener('change', () => {
+  cacheViewState.sort = ui.cacheSort.value;
+  cacheViewState.page = 1;
+  loadCacheList();
+});
+
+ui.cachePageSize.addEventListener('change', () => {
+  cacheViewState.pageSize = Number(ui.cachePageSize.value) || 10;
+  cacheViewState.page = 1;
+  loadCacheList();
+});
+
+ui.cachePageSelect.addEventListener('change', () => {
+  cacheViewState.page = Number(ui.cachePageSelect.value) || 1;
+  loadCacheList();
+});
+
+ui.btnPrevPage.addEventListener('click', () => {
+  if (cacheViewState.page > 1) {
+    cacheViewState.page -= 1;
+    loadCacheList();
+  }
+});
+
+ui.btnNextPage.addEventListener('click', () => {
+  if (cacheViewState.page < cacheViewState.totalPages) {
+    cacheViewState.page += 1;
+    loadCacheList();
+  }
+});
+
+ui.cacheMaxVideos.addEventListener('change', async () => {
+  const maxVideos = Number(ui.cacheMaxVideos.value) || 0;
+  settings.video = { ...(settings.video || {}), cacheMaxVideos: maxVideos };
+  await saveSettings({ video: { cacheMaxVideos: maxVideos } });
+  if (maxVideos > 0) {
+    const pruneRes = await chrome.runtime.sendMessage({ type: 'LT_SUB_PRUNE_CACHES', maxVideos });
+    const n = pruneRes?.prunedCount || 0;
+    toast(n > 0 ? `已保存上限设置，并自动清理了 ${n} 部最旧视频缓存` : `已设置最多保留最近 ${maxVideos} 部视频`);
+  } else {
+    toast('已设为不限制缓存保留数量');
+  }
+  loadCacheList();
+});
 
 ui.btnRefreshCache.addEventListener('click', loadCacheList);
 
@@ -484,7 +618,8 @@ window.addEventListener('beforeunload', () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEY]) {
     settings = deepMerge(settings, changes[STORAGE_KEY].newValue || {});
-    if (document.activeElement?.tagName !== 'INPUT') render();
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag !== 'INPUT' && activeTag !== 'SELECT') render();
   }
 });
 

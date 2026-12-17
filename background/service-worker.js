@@ -15,6 +15,8 @@ import {
   getTranslatedSubtitle,
   listVideoTranslations,
   saveTranslatedSubtitle,
+  touchSubtitleCache,
+  pruneSubtitleCaches,
   listSubtitleCaches,
   deleteSubtitleCache,
   clearAllSubtitleCaches,
@@ -643,6 +645,11 @@ async function startPretranslateTask({ videoId, engine, targetLang, force = fals
       });
 
       await saveTranslatedSubtitle(readyRecord);
+      const latestSettings = await loadSettings();
+      const maxVideos = Number(latestSettings.video?.cacheMaxVideos) || 0;
+      if (maxVideos > 0) {
+        await pruneSubtitleCaches(maxVideos, videoId).catch(() => {});
+      }
     } catch (err) {
       if (controller.signal.aborted && !err) return;
       // 出错时也将已完成的部分持久化，方便下次断点续传
@@ -781,6 +788,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
           const runningTask = activeTasks.get(cacheKey);
           if (runningTask && tabId) runningTask.tabIds.add(tabId);
+          if (raw || exactTrans) {
+            touchSubtitleCache(videoId, exactTrans?.cacheKey || '').catch(() => {});
+          }
 
           sendResponse({
             ok: true,
@@ -883,8 +893,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
 
         case 'LT_SUB_LIST_CACHES': {
-          const summary = await listSubtitleCaches();
+          const summary = await listSubtitleCaches({
+            query: message.query,
+            filter: message.filter,
+            sort: message.sort,
+            page: message.page,
+            pageSize: message.pageSize
+          });
           sendResponse({ ok: true, ...summary });
+          break;
+        }
+
+        case 'LT_SUB_PRUNE_CACHES': {
+          const settings = await loadSettings();
+          const maxVideos =
+            message.maxVideos !== undefined
+              ? Number(message.maxVideos) || 0
+              : Number(settings.video?.cacheMaxVideos) || 0;
+          const out = await pruneSubtitleCaches(maxVideos);
+          sendResponse({ ok: true, ...out });
           break;
         }
 

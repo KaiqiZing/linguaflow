@@ -707,15 +707,30 @@ async function main() {
       `aria-pressed=${ccStateAfter?.ccPressed}`
     );
 
-    // 5) 设置页渲染、缓存管理列表与 SRT 导出测试
+    // 5) 设置页渲染、大规模缓存分页 / 搜索下拉筛选 / LRU 自动上限淘汰与 SRT 导出测试
     const list = await jsonList();
     const optTarget = list.find((t) => t.type === 'page' && t.url.includes('/options/options.html'));
     if (optTarget) {
       const opt = new Cdp(optTarget.webSocketDebuggerUrl);
       await opt.ready();
       await opt.send('Runtime.enable');
+
+      // 批量写入 23 条模拟缓存（加上前面 2 条共 25 条），验证每页默认 10 条分页与下拉翻页
+      await opt.eval(`(async () => {
+        for (let i = 1; i <= 23; i++) {
+          await chrome.runtime.sendMessage({
+            type: 'LT_SUB_IMPORT_RAW',
+            videoId: 'bulk_vid_' + String(i).padStart(3, '0'),
+            title: 'Bulk Lecture Episode #' + i,
+            filename: 'ep' + i + '.srt',
+            rawText: '1\\n00:00:01,000 --> 00:00:03,000\\nHello lecture ' + i
+          });
+        }
+      })()`);
+
       await opt.send('Page.reload');
       await sleep(1200);
+
       const optState = await opt.eval(`(async () => {
         const srtRes = await chrome.runtime.sendMessage({
           type: 'LT_SUB_EXPORT_SRT',
@@ -723,18 +738,57 @@ async function main() {
           videoId: 'yt_demo_en_01',
           bilingual: true
         });
+        const page1DomCount = document.querySelectorAll('#cacheList .cache-item').length;
+        const pageSelectCount = document.getElementById('cachePageSelect')?.options.length || 0;
+        const matchText = document.getElementById('cacheMatchInfo')?.textContent || '';
+
+        // 切换到第 3 页（共 25 条，第 3 页应只渲染 5 条）
+        const pageSel = document.getElementById('cachePageSelect');
+        pageSel.value = '3';
+        pageSel.dispatchEvent(new Event('change'));
+        await new Promise((r) => setTimeout(r, 250));
+        const page3DomCount = document.querySelectorAll('#cacheList .cache-item').length;
+
+        // 按类型下拉框筛选「大模型译文」（只有前面预译完成的 2 部）
+        const filterSel = document.getElementById('cacheFilter');
+        filterSel.value = 'llm';
+        filterSel.dispatchEvent(new Event('change'));
+        await new Promise((r) => setTimeout(r, 250));
+        const llmFilteredCount = document.querySelectorAll('#cacheList .cache-item').length;
+
+        // 触发 LRU 容量淘汰（保留最近 5 部，应清理掉 20 部）
+        const pruneRes = await chrome.runtime.sendMessage({ type: 'LT_SUB_PRUNE_CACHES', maxVideos: 5 });
+        const afterPrune = await chrome.runtime.sendMessage({ type: 'LT_SUB_LIST_CACHES' });
+
         return {
           grids: document.querySelectorAll('#posGrid button').length,
           noCardPage: !document.getElementById('card-page'),
-          cacheItems: document.querySelectorAll('#cacheList .cache-item').length,
-          cacheSummary: document.getElementById('cacheSummary')?.textContent || '',
+          page1DomCount,
+          pageSelectCount,
+          page3DomCount,
+          llmFilteredCount,
+          prunedCount: pruneRes?.prunedCount,
+          remainVideos: afterPrune?.videoCount,
+          matchText,
           srtOk: !!srtRes?.ok && /-->/.test(srtRes?.content || '') && /欢迎使用/.test(srtRes?.content || '')
         };
       })()`);
+
       check(
-        '设置页已移除划词整页卡片且正常展示本地字幕缓存列表与 SRT 导出',
-        optState?.noCardPage && optState?.grids === 9 && optState?.cacheItems === 2 && optState?.srtOk,
-        `${optState?.cacheSummary}`
+        '设置页缓存管理支持服务端分页（25 条默认分 3 页，首屏仅渲染 10 条，第 3 页 5 条）与下拉筛选',
+        optState?.noCardPage &&
+          optState?.grids === 9 &&
+          optState?.page1DomCount === 10 &&
+          optState?.pageSelectCount === 3 &&
+          optState?.page3DomCount === 5 &&
+          optState?.llmFilteredCount === 2 &&
+          optState?.srtOk,
+        `P1=${optState?.page1DomCount}, 页数=${optState?.pageSelectCount}, P3=${optState?.page3DomCount}, LLM筛选=${optState?.llmFilteredCount}`
+      );
+      check(
+        '缓存最大保留上限支持按 LRU 自动淘汰超出数量的最旧视频缓存',
+        optState?.prunedCount === 20 && optState?.remainVideos === 5,
+        `清理=${optState?.prunedCount} 部, 保留=${optState?.remainVideos} 部`
       );
       opt.close();
     } else {

@@ -264,8 +264,61 @@
         </div>
       </div>
 
+      <div class="cache-cap-row">
+        <label for="cacheMaxVideos">缓存自动保留上限</label>
+        <select id="cacheMaxVideos">
+          <option value="0">不限制（永久保留全部缓存，默认）</option>
+          <option value="100">最多保留最近 100 部视频（超出按最近观看自动淘汰）</option>
+          <option value="300">最多保留最近 300 部视频</option>
+          <option value="500">最多保留最近 500 部视频</option>
+          <option value="1000">最多保留最近 1000 部视频</option>
+          <option value="3000">最多保留最近 3000 部视频</option>
+        </select>
+      </div>
+
+      <div class="cache-toolbar" id="cacheToolbar">
+        <input
+          type="search"
+          id="cacheSearch"
+          class="cache-search"
+          placeholder="搜索视频标题、Video ID 或模型名称…"
+          aria-label="搜索已缓存视频"
+          spellcheck="false"
+        />
+        <select id="cacheFilter" class="cache-select" aria-label="按类型筛选缓存">
+          <option value="all">全部类型</option>
+          <option value="llm">大模型译文</option>
+          <option value="google">Google 译文</option>
+          <option value="done">已完成译文</option>
+          <option value="partial">部分缓存 / 仅原文</option>
+        </select>
+        <select id="cacheSort" class="cache-select" aria-label="排序方式">
+          <option value="recent">最近更新优先</option>
+          <option value="oldest">最早缓存优先</option>
+          <option value="size-desc">体积从大到小</option>
+          <option value="cues-desc">句数从多到少</option>
+        </select>
+      </div>
+
       <div class="cache-list" id="cacheList">
         <div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 英文视频后将自动下载、翻译并缓存到此处。</div>
+      </div>
+
+      <div class="cache-pager hidden" id="cachePager">
+        <div class="pager-left">
+          <select id="cachePageSize" class="pager-select" aria-label="每页显示条数">
+            <option value="10">每页 10 条</option>
+            <option value="25">每页 25 条</option>
+            <option value="50">每页 50 条</option>
+            <option value="100">每页 100 条</option>
+          </select>
+          <span class="pager-count" id="cacheMatchInfo">共 0 条</span>
+        </div>
+        <div class="pager-right">
+          <button type="button" class="btn tiny" id="btnPrevPage">上一页</button>
+          <select id="cachePageSelect" class="pager-select" aria-label="跳转页码"></select>
+          <button type="button" class="btn tiny" id="btnNextPage">下一页</button>
+        </div>
       </div>
     </section>
 

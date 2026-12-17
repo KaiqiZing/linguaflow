@@ -6,7 +6,7 @@
 ![Zero Dependencies](https://img.shields.io/badge/Build-Zero_Dependencies-059669)
 ![Built with Antigravity](https://img.shields.io/badge/Built_with-Google_Antigravity-6d28d9)
 ![Powered by Gemini 4](https://img.shields.io/badge/Model-Gemini_4-1d4ed8)
-![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-20%2F20_Passing-10b981)
+![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-21%2F21_Passing-10b981)
 
 **LinguaFlow** is a zero-dependency, zero-build Chrome Manifest V3 extension dedicated exclusively to watching English-audio **YouTube** videos in your native language (it never injects or pops up overlays on other video websites). It prioritizes **downloading or intercepting full English subtitle tracks → pre-translating the entire video concurrently with LLM APIs or Google Translate → persisting both source and translated tracks in local IndexedDB cache → automatically mounting bilingual subtitles back onto the `<video>` timeline**, complete with customizable floating overlay positioning and synchronized bilingual typography.
 
@@ -37,7 +37,7 @@
 ### 1.2 Local Persistent Caching & Instant Replay Mount
 - **Dual-Store IndexedDB Persistence**: Both downloaded English tracks (`raw_subtitles`) and translated tracks (`translated_subtitles`) are stored permanently in the extension's **IndexedDB** (`linguaflow_subtitle_db`), surviving Service Worker hibernation, tab reloads, and browser restarts.
 - **Zero-Network Instant Mount**: Reopening or navigating back to a cached YouTube video triggers **0 subtitle downloads and 0 translation API calls**—bilingual subtitles mount onto the video timeline instantaneously from local cache.
-- **Incremental Checkpointing & Bilingual `.srt` Export**: Completed batches are saved asynchronously in the background for resume support. From the Popup or Options page, you can inspect cached videos, delete individual entries, clear all cache, or **export dual-language `.srt` subtitle files** with one click.
+- **Scalable Search, Pagination & LRU Retention Cap**: Built for `100+ to 1,000+` cached videos with an in-memory summary index and server-sliced pagination (instant search by title/`videoId`/model, engine & status filter dropdowns, multi-key sorting, page-size & direct page-jump dropdowns, plus an optional `100 – 3,000` video LRU auto-eviction cap), alongside one-click **bilingual `.srt` subtitle export**.
 
 ### 1.3 Dual Translation Engines (LLM APIs & Google Translate)
 - **Out-of-the-Box or Custom LLM**: Use the built-in free **Google Translate** engine with zero configuration, or connect any OpenAI-compatible `/chat/completions` **LLM API** (OpenAI, Gemini, DeepSeek, Moonshot, Qwen, GLM, local Ollama / vLLM, etc.).
