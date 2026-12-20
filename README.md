@@ -6,9 +6,9 @@
 ![Zero Dependencies](https://img.shields.io/badge/Build-Zero_Dependencies-059669)
 ![Built with Antigravity](https://img.shields.io/badge/Built_with-Google_Antigravity-6d28d9)
 ![Powered by Gemini 4](https://img.shields.io/badge/Model-Gemini_4-1d4ed8)
-![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-21%2F21_Passing-10b981)
+![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-25%2F25_Passing-10b981)
 
-**LinguaFlow** is a zero-dependency, zero-build Chrome Manifest V3 extension dedicated exclusively to watching English-audio **YouTube** videos in your native language (it never injects or pops up overlays on other video websites). It prioritizes **downloading or intercepting full English subtitle tracks → pre-translating the entire video concurrently with LLM APIs or Google Translate → persisting both source and translated tracks in local IndexedDB cache → automatically mounting bilingual subtitles back onto the `<video>` timeline**, complete with customizable floating overlay positioning and synchronized bilingual typography.
+**LinguaFlow** is a zero-dependency, zero-build Chrome Manifest V3 extension dedicated exclusively to watching English-audio **YouTube** and **X (Twitter)** videos in your native language (it never injects or pops up overlays on other video websites). It prioritizes **downloading or intercepting full English subtitle tracks (or automatically transcribing raw audio tracks via AI Speech-to-Text when no captions exist) → pre-translating the entire video concurrently with LLM APIs or Google Translate → persisting both source and translated tracks in local IndexedDB cache → automatically mounting bilingual subtitles back onto the `<video>` timeline**, complete with platform-adaptive sizing on X, customizable floating overlay positioning, and synchronized bilingual typography.
 
 ---
 
@@ -27,9 +27,11 @@
 
 ## 1. Features (What LinguaFlow Does)
 
-### 1.1 Priority English Subtitle Acquisition & Full-Track Pre-Translation on YouTube
-- **Automatic English Track Download**: Without requiring you to manually enable the YouTube player's CC button, LinguaFlow automatically probes available tracks with strict priority: **Manual English Captions > Auto-generated English ASR (`a.en` / `en-orig`) > Translatable Tracks**.
-- **Seamless Capture for Audio-Only Videos (POT Bypass)**: Many YouTube videos only have an English audio track and no manual captions, where direct `fetch` requests to `captionTracks.baseUrl` return empty `0-byte` responses due to YouTube's dynamic `pot` (Proof-of-Origin Token) protection. LinguaFlow injects an early `document_start` network hook in the `MAIN` world and silently activates the player's `captions` module (`includeAsr: true`) to intercept the player's own authenticated `json3` / `srv3` CC stream—then automatically restores the CC button to its original state.
+### 1.1 Priority English Subtitle Acquisition, Audio Transcription & Full-Track Pre-Translation (YouTube & X)
+- **YouTube Priority Track Download & POT Bypass**: Without requiring you to manually enable the YouTube player's CC button, LinguaFlow probes available tracks (**Manual English > Auto-generated ASR > Translatable Tracks**). For audio-only YouTube videos protected by `pot` (Proof-of-Origin Token), an early `document_start` hook silently activates the player's `captions` module (`includeAsr: true`) to intercept the authenticated `json3` / `srv3` CC stream and restores the CC button state immediately.
+- **X (Twitter) HLS WebVTT Subtitle Extraction & AI Audio Transcription**:
+  - **Tweets with Auto-English Captions**: Intercepts X GraphQL metadata (`TweetResultByRestId` / `TweetDetail` / `media_entities2`) and `video.twimg.com` HLS Master `.m3u8` manifests, concurrently downloads and merges all `#EXT-X-MEDIA:TYPE=SUBTITLES` `.vtt` segments, and hides native `video::cue` captions to prevent double subtitles.
+  - **Tweets with Audio Only (No Captions)**: Automatically downloads the lowest-bitrate MP4 or HLS `#EXT-X-MEDIA:TYPE=AUDIO` stream (including `unified_card` video tweets), resamples it locally in-browser via `OfflineAudioContext` into lightweight `16kHz` mono WAV slices, and transcribes timestamped English subtitles via OpenAI-compatible Whisper (`/audio/transcriptions`), multimodal `/chat/completions` (`input_audio`), or Gemini `generateContent` before pre-translating and caching.
 - **Smart Clause Segmentation for Unpunctuated ASR**: Raw YouTube auto-captions often lack punctuation and arrive in overlapping two-line rolling windows. LinguaFlow trims overlapping timestamps and uses word-level pause detection (`tOffsetMs` ≥ 700ms) alongside natural English clause markers (`because`, `so`, `but`, `when`, `which`, etc.) to merge fragments into clean, coherent sentences before translation.
 - **Full-Track Timeline Mount**: Once pre-translation finishes, subtitles are mounted directly onto the `<video>` timeline via $O(\log N)$ binary search on `currentTime`, while hiding YouTube's native CC container to prevent overlapping text.
 - **Local `.srt`/`.vtt` Import & Live CC Fallback**: When a video has no server-side captions at all, you can import a local `.srt` or `.vtt` file directly from the overlay for pre-translation and caching, or switch to live CC DOM translation for livestreams.
@@ -46,10 +48,10 @@
 ### 1.4 Customizable Overlay Positioning & Synchronized Bilingual Sizing
 - **Flexible Positioning**: Drag the top handle freely (with automatic edge-aware anchor flipping), nudge with keyboard arrow keys when focused, pick from a **9-grid preset** in Popup/Options, or fine-tune X/Y percentages (4%–96%) with position locking.
 - **Dual Coordinate Systems**: Anchor the overlay either **relative to the browser viewport** (default) or **relative to the `<video>` player frame** (automatically tracking theater mode and window resizing).
-- **Synchronized Bilingual Font Scaling**: Clicking `A+` / `A-` on the overlay or dragging the font slider (12px–48px) scales both **translated subtitles and original English subtitles simultaneously in a `1 : 0.75` golden ratio** with zero debounce lag. Supports opacity, width, center/left text alignment, and hiding original text.
+- **Synchronized Bilingual Font Scaling & X Adaptive Sizing**: Clicking `A+` / `A-` on the overlay or dragging the font slider (12px–48px) scales both **translated subtitles and original English subtitles simultaneously in a `1 : 0.75` golden ratio**. While YouTube retains your baseline font size, **X (Twitter) videos dynamically adapt font size, compact padding, and player-relative width** via `ResizeObserver` as video dimensions change across timeline cards, expanded lightboxes, and fullscreen.
 
-### 1.5 Strictly Scoped to YouTube · Zero Distraction Elsewhere
-- LinguaFlow activates **exclusively on YouTube video playback pages** (`/watch`, `/shorts`, `/live`, `/embed`). Switching to any other video website or returning to the YouTube home feed will never trigger or pop up subtitle overlays.
+### 1.5 Strictly Scoped to YouTube & X · Zero Distraction Elsewhere
+- LinguaFlow activates **exclusively on YouTube and X (`x.com` / `twitter.com`) video playback**. Switching to any other video website will never trigger or pop up subtitle overlays.
 
 ### UI Preview
 
@@ -66,17 +68,18 @@
 ```mermaid
 flowchart LR
     subgraph Page["Web Page Layer"]
-        Hook["yt-main-hook.js\n(MAIN World · document_start)\nTimedText Sniffer & Silent CC Trigger"]
+        Hook["yt-main-hook.js & x-main-hook.js\n(MAIN World · document_start)\nYT TimedText / X HLS VTT & 16kHz Audio Extractor"]
         subgraph CS["Content Scripts (ISOLATED World)"]
             Base["base.js\nSettings Sync & Shadow DOM Host"]
-            Video["video.js\nTimeline Binary Sync / Drag Position / Bilingual UI"]
+            Video["video.js\nTimeline Sync / X Adaptive Sizing / Bilingual UI"]
             Boot["boot.js\nShortcuts & Command Entry"]
         end
     end
 
     subgraph BG["Extension Background Layer"]
         SW["service-worker.js\nTask Orchestrator / Worker Pool / Router"]
-        Parser["subtitle-parser.js\nJSON3/SRV3/SRT Parser & ASR Merger"]
+        Parser["subtitle-parser.js\nJSON3/SRV3/VTT/SRT Parser & ASR Merger"]
+        STT["transcriber.js\nWhisper & Multimodal AI Speech-to-Text"]
         Trans["translator.js\nSliding-Context LLM & Google Engines"]
         Cache["subtitle-cache.js\nIndexedDB Dual-Store & SRT Exporter"]
         Def["defaults.js\nDefault Settings & Deep Merge"]
@@ -93,6 +96,7 @@ flowchart LR
     Popup <--> SW
     Options <--> SW
     SW --> Parser
+    SW --> STT
     SW --> Trans
     SW --> Cache
     SW --> Def
@@ -179,19 +183,21 @@ linguaflow/
 │   ├── defaults.js               # Default settings, 9-grid presets, language list & storage helpers
 │   ├── subtitle-cache.js         # IndexedDB persistence (raw + translated stores) & bilingual SRT export
 │   ├── subtitle-parser.js        # JSON3 / SRV3 / SRV1 / VTT / SRT parser & ASR semantic merger
+│   ├── transcriber.js            # Whisper & multimodal LLM Speech-to-Text for captionless videos
 │   └── translator.js             # Google Translate & sliding-context OpenAI-compatible LLM batch engine
 ├── content/
-│   ├── yt-main-hook.js           # MAIN-world early timedtext sniffer & silent player CC controller
+│   ├── yt-main-hook.js           # YouTube MAIN-world timedtext sniffer & silent player CC controller
+│   ├── x-main-hook.js            # X (Twitter) MAIN-world HLS VTT extractor & 16kHz WAV audio resampler
 │   ├── base.js                   # Content script foundation, settings sync & Constructable Shadow DOM
-│   ├── video.js                  # Binary-search timeline mount, draggable overlay & bilingual scaling
+│   ├── video.js                  # Binary-search timeline mount, X adaptive sizing & bilingual scaling
 │   └── boot.js                   # Keyboard shortcut (Alt+V), context menu & popup message entry
 ├── popup/                        # Toolbar popup UI (engine switch, cache status, 9-grid, SRT export)
-├── options/                      # Options page (LLM auth/test, concurrency tuning, cache manager)
+├── options/                      # Options page (LLM/STT auth, concurrency tuning, cache manager)
 ├── assets/icons/                 # Extension icons (16 / 48 / 128 PNG)
 └── tools/
     ├── deploy-local.ps1          # Local unpacked sync & Chrome Web Store zip builder
     ├── make_icons.py             # Pure-Python supersampled icon generator
-    └── smoke-test.mjs            # 20-assertion real Chrome + CDP end-to-end test suite
+    └── smoke-test.mjs            # 25-assertion real Chrome + CDP end-to-end test suite
 ```
 
 ---
@@ -208,7 +214,7 @@ node tools/smoke-test.mjs
 $env:LF_EXT_PATH="$env:LOCALAPPDATA\LinguaFlow\extension"; node tools/smoke-test.mjs
 ```
 
-All **20/20 assertions** are verified automatically, covering extension loading, Google translation, drag positioning & persistence, instant `A+`/`A-` synchronized bilingual font scaling, YouTube `json3` download, ASR merging, sliding-context LLM pre-translation, `<video>` timeline sync, zero-network IndexedDB cache replay, POT-protected `srv3` CC interception & CC state restoration, SRT export, and zero uncaught runtime exceptions.
+All **25/25 assertions** are verified automatically, covering extension loading, Google translation, drag positioning & persistence, instant `A+`/`A-` synchronized bilingual font scaling, YouTube `json3` download, ASR merging, POT-protected `srv3` CC interception, X HLS WebVTT multi-segment merging, X captionless 16kHz WAV audio extraction + AI STT transcription, X dynamic video-size typography scaling, zero-network IndexedDB cache replay, pagination/LRU pruning, SRT export, and zero uncaught runtime exceptions.
 
 ---
 

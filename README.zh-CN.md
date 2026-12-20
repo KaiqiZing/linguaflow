@@ -6,9 +6,9 @@
 ![Zero Dependencies](https://img.shields.io/badge/Build-Zero_Dependencies-059669)
 ![Built with Antigravity](https://img.shields.io/badge/Built_with-Google_Antigravity-6d28d9)
 ![Powered by Gemini 4](https://img.shields.io/badge/Model-Gemini_4-1d4ed8)
-![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-21%2F21_Passing-10b981)
+![E2E Tests](https://img.shields.io/badge/Chrome_CDP_Tests-25%2F25_Passing-10b981)
 
-**LinguaFlow** 是一款基于 Chrome Manifest V3、零第三方运行时依赖、无需构建即可加载的 **YouTube 专属视频字幕翻译扩展**。它专为观看 **YouTube 英文音轨视频**打造（在其他视频网站不会注入或自动跳出字幕浮层，零打扰）：支持**优先下载/截获整轨英文字幕 → 大模型 API 或 Google 翻译多路并发提前整轨翻译 → 本地 IndexedDB 持久化缓存 → 秒级自动挂回原视频时间轴同步播放**，并提供高度自由的字幕浮层位置自定义与中英双语联动排版。
+**LinguaFlow** 是一款基于 Chrome Manifest V3、零第三方运行时依赖、无需构建即可加载的 **YouTube & X (Twitter) 专属视频字幕翻译扩展**。它专为观看 **YouTube 与 X 英文音轨视频**打造（在其他视频网站不会注入或自动跳出字幕浮层，零打扰）：支持**优先下载/截获整轨英文字幕（针对有音轨无字幕的视频自动提取 16kHz 轻量音轨并通过 AI 语音识别生成英文字幕） → 大模型 API 或 Google 翻译多路并发提前整轨翻译 → 本地 IndexedDB 持久化缓存 → 秒级自动挂回原视频时间轴同步播放**，并提供 X 播放器画幅自适应字号、高度自由的字幕浮层位置自定义与中英双语联动排版。
 
 ---
 
@@ -27,9 +27,11 @@
 
 ## 一、 核心功能（LinguaFlow 能干什么）
 
-### 1. YouTube 英文字幕优先获取与整轨提前翻译
-- **自动优先下载英文字幕**：打开 YouTube 视频无需手动点开播放器 CC，插件自动探测并按 **人工英文字幕 > 自动生成英文字幕（ASR）> 可转译英文轨道** 的优先级获取整轨时间轴字幕。
-- **突破仅英文音轨视频的 `pot` 签名限制**：针对大量**只有英文音轨、没有人工上传字幕**、且直连字幕地址会因缺少 YouTube `pot`（Proof-of-Origin Token）签名返回空内容的视频，插件通过 `document_start` 早期网络嗅探与静默激活播放器 `captions` 模块（`includeAsr: true`），无感截获播放器自身发出的合法 `json3` / `srv3` 自动英文字幕流，并在截获后自动恢复播放器原有的 CC 按钮状态。
+### 1. YouTube & X (Twitter) 英文字幕获取、无字幕音轨转写与整轨提前翻译
+- **YouTube 自动优先下载与 `pot` 签名穿透**：打开 YouTube 视频无需手动点开播放器 CC，自动按 **人工英文字幕 > 自动生成英文字幕（ASR）> 可转译英文轨道** 获取整轨字幕；针对仅英文音轨且受 `pot`（Proof-of-Origin Token）签名保护的视频，通过 `document_start` MAIN 上下文静默激活 `captions` 模块截获合法 `json3` / `srv3` 字幕流并自动恢复 CC 状态。
+- **X (Twitter) 自带字幕提取与无字幕视频 AI 音轨识别**：
+  - **携带自动英文字幕的推文视频**：自动解析 X GraphQL（`TweetResultByRestId` / `TweetDetail` / `media_entities2`）与 `video.twimg.com` HLS Master `.m3u8`，并发下载合并全部 `#EXT-X-MEDIA:TYPE=SUBTITLES` `.vtt` 分片，并在回挂双语浮层后自动隐藏原生 `video::cue` 字幕防重影。
+  - **仅有音轨但无任何字幕的推文视频**：自动拉取最低码率 MP4 或 HLS 独立音频流（兼容 `unified_card` 视频卡片），在浏览器本地通过 `OfflineAudioContext` 高速重采样为轻量 `16kHz` 单声道 WAV 分片，调用 AI 语音识别（兼容 OpenAI Whisper `/audio/transcriptions`、多模态 `/chat/completions` `input_audio` 及 Gemini `generateContent`）提取带精确时间戳的英文字幕，随后无缝进入整轨预翻译与本地缓存。
 - **无标点 ASR 智能语义断句**：针对全篇无标点的 YouTube 自动语音识别字幕，结合词级时间戳停顿（`tOffsetMs` ≥ 700ms）、双行滚动重叠时间裁剪以及英语从句引导词（`because` / `so` / `but` / `when` 等），自动合并切分为语义完整的自然短句，大幅提升大模型翻译准确度。
 - **整片译完自动回挂播放**：完整翻译整条视频以保障全片语气与上下文一致，翻译完成后按毫秒级时间轴（二分查找 `<video>.currentTime`）挂回原视频同步播放，并自动隐藏原生 YouTube CC 字幕层避免画面重叠。
 - **外部字幕导入与直播兜底**：若极少数视频连 YouTube 官方都未生成 CC 语音识别，浮层支持一键**导入本地 `.srt` / `.vtt` 字幕**进行提前翻译缓存，或针对英文直播流一键**开启播放器 CC 实时翻译**。
@@ -46,10 +48,10 @@
 ### 4. 译文位置自由定制与双语字号联动
 - **四种位置调整方式**：① 直接按住视频浮层顶部栏自由拖拽（自动边缘防裁切对齐）；② 聚焦拖拽手柄后使用键盘方向键无障碍微调；③ 弹窗与设置页 **九宫格快捷预设**；④ 水平 / 垂直百分比精确滑块（4%–96%）与位置锁定开关。
 - **双定位参考系**：支持**「相对于浏览器视口」**（默认，窗口/全屏通用）与**「相对于视频播放器画面」**（剧场模式或窗口缩放时自动跟随视频框位置与宽度）。
-- **中英双语黄金比例联动缩放**：点击浮层 `A+` / `A-` 或拖动字号滑块（12px–48px）时，**中文译文与英文原文字幕按 `1 : 0.75` 比例零延迟实时同步放大或缩小**；支持自定义背景不透明度、浮层宽度、居中/左对齐及隐藏原文仅看译文。
+- **中英双语联动缩放与 X 画幅动态自适应**：点击浮层 `A+` / `A-` 或拖动字号滑块（12px–48px）时，**中文译文与英文原文字幕按 `1 : 0.75` 比例实时同步缩放**。在 YouTube 上保持设定基准字号；切换到 **X (Twitter) 视频**时，基于 `ResizeObserver` 随当前视频卡片、放大灯箱或全屏尺寸实时动态自适应字号、紧凑内边距与播放器框内相对宽度。
 
-### 5. 专注 YouTube 播放页 · 其他网站零打扰
-- 插件严格限定仅在 **YouTube 视频播放页**（`/watch`、`/shorts`、`/live`、`/embed`）激活运行；切换到其他视频网站或退回 YouTube 首页列表时，**不会注入脚本、不会自动跳出字幕浮层**，保持浏览清爽无干扰。
+### 5. 专注 YouTube 与 X 视频播放 · 其他网站零打扰
+- 插件严格限定仅在 **YouTube 与 X (`x.com` / `twitter.com`) 视频播放**场景激活运行；切换到其他视频网站时，**不会注入脚本、不会自动跳出字幕浮层**，保持浏览清爽无干扰。
 
 ### 界面预览
 
@@ -66,10 +68,10 @@
 ```mermaid
 flowchart LR
     subgraph Page["网页运行层 (Web Page)"]
-        Hook["yt-main-hook.js\n(MAIN World · document_start)\n网络嗅探 & 播放器 CC 控制器"]
+        Hook["yt-main-hook.js & x-main-hook.js\n(MAIN World · document_start)\nYT 字幕嗅探 / X HLS VTT & 16kHz 音轨提取"]
         subgraph CS["Content Scripts (ISOLATED World)"]
             Base["base.js\n设置同步 & Shadow DOM 基座"]
-            Video["video.js\n时间轴二分回挂 / 拖拽定位 / 双语渲染"]
+            Video["video.js\n时间轴回挂 / X 画幅自适应 / 双语渲染"]
             Boot["boot.js\n快捷键与面板指令入口"]
         end
     end
@@ -77,6 +79,7 @@ flowchart LR
     subgraph BG["后台服务层 (Extension Background)"]
         SW["service-worker.js\n任务调度 / 并发池 / 消息路由"]
         Parser["subtitle-parser.js\n多格式解析 & ASR 语义断句"]
+        STT["transcriber.js\nWhisper & 多模态 AI 语音转写"]
         Trans["translator.js\nLLM 双向滑窗引擎 & Google 引擎"]
         Cache["subtitle-cache.js\nIndexedDB 双表持久化 & SRT 导出"]
         Def["defaults.js\n全局默认配置管理"]
@@ -93,6 +96,7 @@ flowchart LR
     Popup <--> SW
     Options <--> SW
     SW --> Parser
+    SW --> STT
     SW --> Trans
     SW --> Cache
     SW --> Def
@@ -186,26 +190,28 @@ linguaflow/
 │   ├── defaults.js               # 全局默认配置、九宫格预设、语言表与深合并存储读写
 │   ├── subtitle-cache.js         # IndexedDB 本地持久化缓存（原文表 + 译文表）与双语 SRT 导出
 │   ├── subtitle-parser.js        # JSON3 / SRV3 / SRV1 / VTT / SRT 解析与 ASR 智能语义断句
+│   ├── transcriber.js            # 无字幕视频 Whisper & 多模态大模型 AI 语音转写引擎
 │   └── translator.js             # Google 引擎与 OpenAI 兼容大模型双向滑窗批量翻译引擎
 ├── content/
 │   ├── yt-main-hook.js           # YouTube MAIN 上下文早期网络拦截与播放器 CC 静默激活器
+│   ├── x-main-hook.js            # X (Twitter) MAIN 上下文 HLS VTT 提取与 16kHz WAV 音轨重采样器
 │   ├── base.js                   # 内容脚本基座、设置监听与 Constructable Shadow DOM 浮层容器
-│   ├── video.js                  # 时间轴二分查找回挂、多站点适配、自由拖拽定位与双语缩放渲染
+│   ├── video.js                  # 时间轴二分回挂、X 尺寸自适应字号、自由拖拽定位与双语缩放渲染
 │   └── boot.js                   # 快捷键（Alt+V）、右键菜单与弹窗交互指令入口
 ├── popup/                        # 浏览器工具栏弹窗（引擎切换、实时缓存状态、九宫格、导出 SRT）
-├── options/                      # 高级设置页（大模型授权测试、并发调优、坐标微调、本地缓存管理）
+├── options/                      # 高级设置页（大模型/STT 授权、并发调优、坐标微调、本地缓存管理）
 ├── assets/icons/                 # 16 / 48 / 128 扩展图标资源
 └── tools/
     ├── deploy-local.ps1          # 本地一键安装目录同步与 Chrome 商店 zip 打包脚本
     ├── make_icons.py             # 扩展图标生成脚本
-    └── smoke-test.mjs            # 基于真实 Chrome + CDP 的 20 项端到端自动化冒烟测试
+    └── smoke-test.mjs            # 基于真实 Chrome + CDP 的 25 项端到端自动化冒烟测试
 ```
 
 ---
 
 ## 六、 自动化测试与本地部署
 
-项目内置了基于真实无头 Chrome 与 CDP `Extensions.loadUnpacked` 的端到端测试脚本（适用于 Chrome 137+），自建本地 Mock 视频站、POT 签名校验字幕流与 OpenAI 兼容端点，一键验证全部 20 项核心指标：
+项目内置了基于真实无头 Chrome 与 CDP `Extensions.loadUnpacked` 的端到端测试脚本（适用于 Chrome 137+），自建本地 Mock 视频站、POT 签名校验字幕流、X HLS 分片 WebVTT 流、16kHz 音轨 Whisper 转写与 OpenAI 兼容端点，一键验证全部 **25/25** 项核心指标：
 
 ```powershell
 # 测试当前源码目录

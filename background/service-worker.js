@@ -23,6 +23,7 @@ import {
   exportSubtitleSrt
 } from '../lib/subtitle-cache.js';
 import { parseAnySubtitle, normalizeAndMergeCues } from '../lib/subtitle-parser.js';
+import { transcribeAudioSlices } from '../lib/transcriber.js';
 
 const MENU_VIDEO = 'lt-toggle-video';
 
@@ -63,7 +64,8 @@ function isSupportedTabUrl(url) {
   try {
     const u = new URL(url);
     if (/(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(u.hostname)) return true;
-    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && u.searchParams.has('yt_v')) return true;
+    if (/(^|\.)(x|twitter)\.com$/.test(u.hostname)) return true;
+    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && (u.searchParams.has('yt_v') || u.searchParams.has('x_v'))) return true;
     return false;
   } catch {
     return false;
@@ -74,11 +76,13 @@ async function buildContextMenus() {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MENU_VIDEO,
-    title: '切换 YouTube 视频字幕翻译（LinguaFlow）',
+    title: '切换视频字幕翻译（LinguaFlow）',
     contexts: ['video', 'page'],
     documentUrlPatterns: [
       'https://*.youtube.com/*',
-      'https://*.youtube-nocookie.com/*'
+      'https://*.youtube-nocookie.com/*',
+      'https://*.x.com/*',
+      'https://*.twitter.com/*'
     ]
   });
 }
@@ -404,6 +408,161 @@ async function fetchAndCacheYoutubeRaw(tabId, videoId, preferManual = true) {
 }
 
 /* ------------------------------------------------------------------ */
+/* X (Twitter) 视频自带字幕提取 + 无字幕音轨 AI 语音转写               */
+/* ------------------------------------------------------------------ */
+
+async function ensureXMainHook(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      world: 'MAIN',
+      files: ['content/x-main-hook.js']
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+function pushStageToTab(tabId, payload) {
+  if (!tabId) return;
+  chrome.tabs.sendMessage(tabId, { type: 'LT_SUB_STAGE', ...payload }, { frameId: 0 }).catch(() => {});
+}
+
+async function fetchAndCacheXRaw(tabId, videoId, settings) {
+  const existing = await getRawSubtitle(videoId);
+  if (existing && existing.cues?.length) {
+    return { ok: true, raw: existing, fromCache: true };
+  }
+  if (!tabId) {
+    return { ok: false, code: 'NO_TAB', error: '无法定位当前 X 视频标签页' };
+  }
+
+  await ensureXMainHook(tabId);
+
+  // 1) 优先提取 X 推文自带的 HLS WebVTT 自动英文字幕（如 @NVIDIAAI 推文）
+  let subRes = null;
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      world: 'MAIN',
+      func: (vid) => window.__LT_X_HOOK__?.extractXSubtitleTrack(vid),
+      args: [videoId]
+    });
+    subRes = results?.[0]?.result;
+  } catch (e) {
+    return { ok: false, code: 'EXEC_FAILED', error: `读取 X 视频字幕轨失败：${e?.message || e}` };
+  }
+
+  if (subRes?.ok && subRes.rawText) {
+    const parsed = parseAnySubtitle(subRes.rawText);
+    const merged = normalizeAndMergeCues(parsed, { isAsr: true });
+    if (merged.length) {
+      const saved = await saveRawSubtitle({
+        videoId,
+        title: subRes.title || videoId,
+        trackLang: subRes.trackLang || 'en',
+        trackName: subRes.trackName || 'X Auto Subtitles',
+        isAsr: true,
+        sourceType: 'x-subtitle',
+        cues: merged
+      });
+      return { ok: true, raw: saved, fromCache: false };
+    }
+  }
+
+  // 2) 若该 X 视频有音轨但无自带字幕（如 @grok 推文），自动提取 16kHz 音频并通过 AI 语音转写生成英文字幕
+  if (subRes?.code === 'NEEDS_AUDIO_TRANSCRIBE') {
+    pushStageToTab(tabId, {
+      videoId,
+      stage: 'extracting-audio',
+      badge: '提取音轨中…',
+      detail: '该 X 视频无自带字幕轨，正在提取音轨以进行 AI 语音识别…'
+    });
+
+    let audioRes = null;
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        world: 'MAIN',
+        func: (vid) => window.__LT_X_HOOK__?.extractXAudioSlices(vid),
+        args: [videoId]
+      });
+      audioRes = results?.[0]?.result;
+    } catch (e) {
+      return { ok: false, code: 'AUDIO_EXTRACT_FAILED', error: `提取 X 视频音轨失败：${e?.message || e}` };
+    }
+
+    if (!audioRes?.ok || !audioRes.slices?.length) {
+      return { ok: false, code: 'AUDIO_EMPTY', error: audioRes?.error || '未能提取到有效的视频音轨' };
+    }
+
+    const totalSlices = audioRes.slices.length;
+    pushStageToTab(tabId, {
+      videoId,
+      stage: 'transcribing',
+      badge: totalSlices > 1 ? `AI 听写 1/${totalSlices}…` : 'AI 语音识别中…',
+      detail: '正在通过 AI 语音识别从音轨生成带时间戳的英文字幕…'
+    });
+
+    let transcribedCues = [];
+    try {
+      transcribedCues = await transcribeAudioSlices({
+        slices: audioRes.slices,
+        settings,
+        onProgress: ({ doneSlices }) => {
+          if (totalSlices > 1 && doneSlices < totalSlices) {
+            pushStageToTab(tabId, {
+              videoId,
+              stage: 'transcribing',
+              badge: `AI 听写 ${doneSlices + 1}/${totalSlices}…`,
+              detail: `正在识别视频音轨分段（${doneSlices}/${totalSlices}）…`
+            });
+          }
+        }
+      });
+    } catch (sttErr) {
+      return {
+        ok: false,
+        code: 'STT_FAILED',
+        title: audioRes.title || subRes.title || '',
+        error: sttErr?.message || String(sttErr)
+      };
+    }
+
+    const merged = normalizeAndMergeCues(transcribedCues, { isAsr: true });
+    if (!merged.length) {
+      return { ok: false, code: 'STT_EMPTY', error: 'AI 语音识别未检测到清晰的人声对白' };
+    }
+
+    const saved = await saveRawSubtitle({
+      videoId,
+      title: audioRes.title || subRes.title || videoId,
+      trackLang: 'en',
+      trackName: 'AI 音轨转写字幕',
+      isAsr: true,
+      sourceType: 'x-audio-stt',
+      cues: merged
+    });
+
+    return { ok: true, raw: saved, fromCache: false, fromStt: true };
+  }
+
+  return {
+    ok: false,
+    code: subRes?.code || 'NO_X_SUBTITLE',
+    title: subRes?.title || '',
+    error: subRes?.error || '未能获取该 X 视频的字幕或音轨，请点击播放视频后重试'
+  };
+}
+
+async function fetchAndCacheVideoRaw(tabId, videoId, settings) {
+  if (String(videoId || '').startsWith('x_')) {
+    return fetchAndCacheXRaw(tabId, videoId, settings);
+  }
+  return fetchAndCacheYoutubeRaw(tabId, videoId, settings?.video?.ytPreferManual !== false);
+}
+
+/* ------------------------------------------------------------------ */
 /* 后台批量预翻译任务管理                                                */
 /* ------------------------------------------------------------------ */
 
@@ -449,7 +608,7 @@ async function startPretranslateTask({ videoId, engine, targetLang, force = fals
   // 确保已有原文字幕缓存
   let raw = await getRawSubtitle(videoId);
   if (!raw || !raw.cues?.length) {
-    const fetched = await fetchAndCacheYoutubeRaw(tabId, videoId, settings.video?.ytPreferManual !== false);
+    const fetched = await fetchAndCacheVideoRaw(tabId, videoId, settings);
     if (!fetched.ok) return fetched;
     raw = fetched.raw;
   }
@@ -821,11 +980,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse({ ok: false, error: '缺少 videoId' });
             break;
           }
-          const res = await fetchAndCacheYoutubeRaw(
-            tabId,
-            videoId,
-            settings.video?.ytPreferManual !== false
-          );
+          const res = await fetchAndCacheVideoRaw(tabId, videoId, settings);
           sendResponse(res);
           break;
         }

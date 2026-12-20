@@ -25,6 +25,16 @@ const ui = {
   btnTestLlm: $('btnTestLlm'),
   testLlmResult: $('testLlmResult'),
 
+  sttEnabled: $('sttEnabled'),
+  sttProvider: $('sttProvider'),
+  sttCustomFields: $('sttCustomFields'),
+  sttBase: $('sttBase'),
+  sttKey: $('sttKey'),
+  toggleSttKey: $('toggleSttKey'),
+  sttModel: $('sttModel'),
+  btnAuthStt: $('btnAuthStt'),
+  authSttResult: $('authSttResult'),
+
   videoEnabled: $('videoEnabled'),
   videoAuto: $('videoAuto'),
   ytPretranslate: $('ytPretranslate'),
@@ -150,6 +160,15 @@ function render() {
   ui.llmModel.value = llm.model || '';
   ui.llmStyle.value = llm.style || 'natural';
 
+  // 无字幕视频 AI 语音识别 (STT)
+  const stt = settings.stt || {};
+  ui.sttEnabled.checked = stt.enabled !== false;
+  ui.sttProvider.value = stt.provider || 'auto';
+  ui.sttBase.value = stt.baseUrl || 'https://api.groq.com/openai/v1';
+  ui.sttKey.value = stt.apiKey || '';
+  ui.sttModel.value = stt.model || 'whisper-large-v3-turbo';
+  ui.sttCustomFields.hidden = ui.sttProvider.value !== 'custom';
+
   // 视频与 YouTube 预翻译
   const v = settings.video || {};
   ui.videoEnabled.checked = v.enabled !== false;
@@ -248,7 +267,7 @@ async function loadCacheList() {
     ui.cachePager.classList.toggle('hidden', !hasAnyCache);
 
     if (!hasAnyCache) {
-      ui.cacheList.innerHTML = `<div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 英文视频后将自动下载、翻译并缓存到此处。</div>`;
+      ui.cacheList.innerHTML = `<div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 或 X 英文视频后将自动提取、翻译并缓存到此处。</div>`;
       return;
     }
 
@@ -279,10 +298,13 @@ async function loadCacheList() {
               : `<span class="pill warn">部分 ${item.translatedCount}/${item.totalCount}</span>`;
         const trackType = item.isAsr ? '自动英字 (ASR)' : '人工英字';
         const timeStr = item.updatedAt ? new Date(item.updatedAt).toLocaleString() : '';
-        const isYtId = /^[A-Za-z0-9_-]{8,15}$/.test(item.videoId);
-        const titleHtml = isYtId
-          ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || item.videoId)}</a>`
-          : escapeHtml(item.title || item.videoId);
+        const xMatch = /^x_(\d{8,})$/.exec(item.videoId);
+        const isYtId = !xMatch && /^[A-Za-z0-9_-]{8,15}$/.test(item.videoId);
+        const titleHtml = xMatch
+          ? `<a href="https://x.com/i/status/${encodeURIComponent(xMatch[1])}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || item.videoId)}</a>`
+          : isYtId
+            ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || item.videoId)}</a>`
+            : escapeHtml(item.title || item.videoId);
 
         return `
           <div class="cache-item" data-key="${escapeHtml(item.cacheKey)}" data-vid="${escapeHtml(item.videoId)}">
@@ -444,8 +466,28 @@ ui.llmStyle.addEventListener('change', () => queue({ engines: { llm: { style: ui
 
 ui.toggleKey.addEventListener('click', () => {
   const showing = ui.llmKey.type === 'text';
-  ui.llmKey.type = showing ? 'password' : 'text';
-  ui.toggleKey.textContent = showing ? '显示' : '隐藏';
+  const nextShowing = !showing;
+  ui.llmKey.type = nextShowing ? 'text' : 'password';
+  ui.toggleKey.textContent = nextShowing ? '隐藏' : '显示';
+  ui.toggleKey.setAttribute('aria-pressed', String(nextShowing));
+});
+
+ui.sttEnabled.addEventListener('change', () => queue({ stt: { enabled: ui.sttEnabled.checked } }));
+ui.sttProvider.addEventListener('change', () => {
+  const provider = ui.sttProvider.value;
+  ui.sttCustomFields.hidden = provider !== 'custom';
+  queue({ stt: { provider } });
+});
+ui.sttBase.addEventListener('input', () => queue({ stt: { baseUrl: ui.sttBase.value.trim() } }));
+ui.sttKey.addEventListener('input', () => queue({ stt: { apiKey: ui.sttKey.value.trim() } }));
+ui.sttModel.addEventListener('input', () => queue({ stt: { model: ui.sttModel.value.trim() } }));
+
+ui.toggleSttKey.addEventListener('click', () => {
+  const showing = ui.sttKey.type === 'text';
+  const nextShowing = !showing;
+  ui.sttKey.type = nextShowing ? 'text' : 'password';
+  ui.toggleSttKey.textContent = nextShowing ? '隐藏' : '显示';
+  ui.toggleSttKey.setAttribute('aria-pressed', String(nextShowing));
 });
 
 ui.videoEnabled.addEventListener('change', () => queue({ video: { enabled: ui.videoEnabled.checked } }));
@@ -604,6 +646,25 @@ ui.btnTestLlm.addEventListener('click', async () => {
     setResult(ui.testLlmResult, e?.message || '测试失败', 'err');
   } finally {
     ui.btnTestLlm.disabled = false;
+  }
+});
+
+ui.btnAuthStt.addEventListener('click', async () => {
+  const pattern = toOriginPattern(ui.sttBase.value.trim());
+  if (!pattern) {
+    setResult(ui.authSttResult, '请先填写合法的 API 地址，例如 https://api.groq.com/openai/v1', 'err');
+    return;
+  }
+  try {
+    await flush();
+    const granted = await chrome.permissions.request({ origins: [pattern] });
+    if (!granted) {
+      setResult(ui.authSttResult, `未授权访问 ${pattern}`, 'err');
+      return;
+    }
+    setResult(ui.authSttResult, `已保存并授权访问 ${pattern}`, 'ok');
+  } catch (e) {
+    setResult(ui.authSttResult, '授权失败：' + (e?.message || e), 'err');
   }
 });
 

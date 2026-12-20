@@ -41,20 +41,36 @@ async function getActiveTab() {
   return t || null;
 }
 
-function isSupportedYoutubeTab(t) {
+function isSupportedVideoTab(t) {
   if (!t?.url) return false;
   try {
     const u = new URL(t.url);
     if (/(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(u.hostname)) return true;
-    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && u.searchParams.has('yt_v')) return true;
+    if (/(^|\.)(x|twitter)\.com$/.test(u.hostname)) return true;
+    if (
+      (u.hostname === '127.0.0.1' || u.hostname === 'localhost') &&
+      (u.searchParams.has('yt_v') || u.searchParams.has('x_v'))
+    ) {
+      return true;
+    }
     return false;
   } catch {
     return false;
   }
 }
 
+function getTabPlatformLabel(t) {
+  try {
+    const u = new URL(t?.url || '');
+    if (/(^|\.)(x|twitter)\.com$/.test(u.hostname) || u.searchParams.has('x_v')) return 'X';
+  } catch {
+    /* ignore */
+  }
+  return 'YouTube';
+}
+
 async function sendToPage(message) {
-  if (!tab?.id || !isSupportedYoutubeTab(tab)) return null;
+  if (!tab?.id || !isSupportedVideoTab(tab)) return null;
   try {
     return await chrome.tabs.sendMessage(tab.id, message, { frameId: 0 });
   } catch {
@@ -129,51 +145,62 @@ function renderStatus(status) {
   currentVideoId = '';
   el.ytActions.classList.add('hidden');
 
-  if (!isSupportedYoutubeTab(tab)) {
-    el.videoHint.textContent = '当前仅支持 YouTube 视频翻译（打开 YouTube 视频后自动生效）';
+  if (!isSupportedVideoTab(tab)) {
+    el.videoHint.textContent = '当前仅支持 YouTube 与 X (Twitter) 视频翻译';
     return;
   }
 
+  const platformLabel = getTabPlatformLabel(tab);
   if (!status) {
-    el.videoHint.textContent = '正在等待 YouTube 页面就绪…';
+    el.videoHint.textContent = `正在等待 ${platformLabel} 页面就绪…`;
     return;
   }
 
   const v = status.video;
+  const siteLabel = v?.siteLabel || platformLabel;
+  const isXVideo = typeof v?.videoId === 'string' && v.videoId.startsWith('x_');
+
   if (!v || !v.hasVideo) {
-    el.videoHint.textContent = '已进入 YouTube，点开任意视频播放页即可自动预译字幕';
-  } else if (v.videoId && settings.video?.ytPretranslate !== false) {
+    el.videoHint.textContent =
+      siteLabel === 'X'
+        ? '已进入 X，点开或播放含视频的推文即可自动预译双语字幕'
+        : '已进入 YouTube，点开任意视频播放页即可自动预译字幕';
+  } else if (v.videoId && (settings.video?.ytPretranslate !== false || isXVideo)) {
     currentVideoId = v.videoId;
     el.ytActions.classList.remove('hidden');
     if (v.ytPhase === 'mounted') {
       el.videoHint.textContent = v.ytFromCache
-        ? `YouTube · 已从本地缓存加载并回挂（${v.ytTotalCount || 0} 句）`
-        : `YouTube · 预翻译完成并已回挂（${v.ytTotalCount || 0} 句）`;
+        ? `${siteLabel} · 已从本地缓存加载并回挂（${v.ytTotalCount || 0} 句）`
+        : `${siteLabel} · 预翻译完成并已回挂（${v.ytTotalCount || 0} 句）`;
       el.ytTag.textContent = v.ytBadge || '已回挂播放';
       el.btnExportSrt.disabled = false;
     } else if (v.ytPhase === 'translating') {
       const done = v.ytTranslatedCount || 0;
       const tot = v.ytTotalCount || 0;
-      el.videoHint.textContent = `YouTube · 正在提前翻译字幕 (${done}/${tot})…`;
+      el.videoHint.textContent = `${siteLabel} · 正在提前翻译字幕 (${done}/${tot})…`;
       el.ytTag.textContent = v.ytBadge || '提前翻译中…';
       el.btnExportSrt.disabled = true;
+    } else if (v.ytPhase === 'transcribing') {
+      el.videoHint.textContent = `${siteLabel} · 无自带字幕，正在提取音轨并进行 AI 语音识别…`;
+      el.ytTag.textContent = v.ytBadge || 'AI 语音识别中…';
+      el.btnExportSrt.disabled = true;
     } else if (v.ytPhase === 'downloading') {
-      el.videoHint.textContent = 'YouTube · 正在优先下载英文字幕轨…';
-      el.ytTag.textContent = '下载字幕中…';
+      el.videoHint.textContent = `${siteLabel} · 正在优先下载英文字幕轨…`;
+      el.ytTag.textContent = v.ytBadge || '下载字幕中…';
       el.btnExportSrt.disabled = true;
     } else if (v.ytPhase === 'no-track') {
-      el.videoHint.textContent = 'YouTube · 未检测到英文字幕轨，可在视频浮层导入字幕';
-      el.ytTag.textContent = '无英文字幕轨';
+      el.videoHint.textContent = `${siteLabel} · 未获取到字幕轨，可配置语音识别 API 或导入本地字幕`;
+      el.ytTag.textContent = v.ytBadge || '无英文字幕轨';
       el.btnExportSrt.disabled = true;
     } else {
-      el.videoHint.textContent = `已识别 ${v.siteLabel} · ${v.started ? '字幕准备中' : '开启后自动预译'}`;
+      el.videoHint.textContent = `已识别 ${siteLabel} · ${v.started ? '字幕准备中' : '开启后自动预译'}`;
       el.ytTag.textContent = v.ytBadge || '就绪';
       el.btnExportSrt.disabled = false;
     }
   } else if (v.started) {
-    el.videoHint.textContent = `已识别 ${v.siteLabel} · 字幕实时翻译中`;
+    el.videoHint.textContent = `已识别 ${siteLabel} · 字幕实时翻译中`;
   } else {
-    el.videoHint.textContent = `已识别 ${v.siteLabel}，开启后自动翻译字幕`;
+    el.videoHint.textContent = `已识别 ${siteLabel}，开启后自动翻译字幕`;
   }
 }
 

@@ -25,6 +25,8 @@ const CDP_PORT = 9310 + Math.floor(Math.random() * 300);
 const PAGE_URL = `http://127.0.0.1:${WEB_PORT}/`;
 const YT_URL = `http://127.0.0.1:${WEB_PORT}/watch?yt_v=yt_demo_en_01`;
 const YT_CC_ONLY_URL = `http://127.0.0.1:${WEB_PORT}/watch-cc-only?yt_v=yt_audio_only_02`;
+const X_SUBS_URL = `http://127.0.0.1:${WEB_PORT}/NVIDIAAI/status/2134458337437864235?x_v=2134458337437864235`;
+const X_AUDIO_URL = `http://127.0.0.1:${WEB_PORT}/grok/status/2127845762830881151?x_v=2127845762830881151`;
 
 const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>caption test</title>
@@ -167,6 +169,130 @@ const MOCK_SRV3_XML = `<?xml version="1.0" encoding="utf-8" ?><timedtext format=
 <p t="4900" d="3200" w="1"><s ac="0">because</s><s t="300" ac="0"> youtube</s><s t="700" ac="0"> cc</s><s t="1050" ac="0"> loads</s><s t="1450" ac="0"> it</s><s t="1700" ac="0"> dynamically</s></p>
 </body></timedtext>`;
 
+// 模拟 X 推文 1：携带 HLS WebVTT 分片自动英文字幕（如 @NVIDIAAI），初始播放器为 340x191 小信息流卡片，用于同时验证自适应字号
+const X_SUBS_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>NVIDIA AI on X: " Accelerated AI inference" / X</title>
+<style>
+  body { margin:0; background:#000; font-family: sans-serif; color:#e7e9ea; }
+  article { width:360px; margin:24px auto; padding:10px; border:1px solid #2f3336; border-radius:12px; }
+  #x-player-box { position:relative; width:340px; height:191px; background:#111; }
+  video { width:340px; height:191px; display:block; background:#000; }
+</style>
+<script>
+  window.__LT_MOCK_X_MEDIA__ = {
+    '2134458337437864235': {
+      mediaId: '2134458300000000001',
+      title: 'NVIDIA AI: Accelerated AI inference breakthroughs',
+      m3u8Url: 'http://127.0.0.1:${WEB_PORT}/api/x-hls/master_subs.m3u8'
+    }
+  };
+</script>
+</head>
+<body>
+  <article data-testid="tweet">
+    <div data-testid="tweetText">NVIDIA AI: Accelerated AI inference breakthroughs</div>
+    <a href="/NVIDIAAI/status/2134458337437864235">time</a>
+    <div id="x-player-box" data-testid="videoPlayer">
+      <video id="x-video-subs" poster="https://pbs.twimg.com/ext_tw_video_thumb/2134458300000000001/pu/img/thumb.jpg" muted></video>
+    </div>
+  </article>
+</body></html>`;
+
+const X_MASTER_SUBS_M3U8 = `#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-32000",NAME="Audio",AUTOSELECT=YES,DEFAULT=YES,URI="/api/x-hls/aud.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English (auto-generated)",DEFAULT=YES,AUTOSELECT=YES,LANGUAGE="en",URI="/api/x-hls/subs_en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=832000,RESOLUTION=640x360,AUDIO="audio-32000",SUBTITLES="subs"
+/api/x-hls/vid_360.m3u8
+`;
+
+const X_SUBS_PLAYLIST_M3U8 = `#EXTM3U
+#EXT-X-TARGETDURATION:4
+#EXT-X-MEDIA-SEQUENCE:0
+#EXTINF:4.000,
+/api/x-hls/seg1.vtt
+#EXTINF:4.000,
+/api/x-hls/seg2.vtt
+#EXT-X-ENDLIST
+`;
+
+const X_VTT_SEG_1 = `WEBVTT
+X-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0
+
+00:00:00.500 --> 00:00:03.400
+NVIDIA Blackwell accelerates reasoning models in real time.
+`;
+
+const X_VTT_SEG_2 = `WEBVTT
+X-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0
+
+00:00:03.800 --> 00:00:07.200
+Developers can deploy agents with ultra-low latency.
+`;
+
+// 模拟 X 推文 2：有英文音轨但无任何字幕轨（如 @grok），验证 WebAudio 16kHz 音轨提取 -> Whisper STT -> 大模型预翻译 -> 缓存回挂
+const X_AUDIO_ONLY_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Grok on X: "Voice update demo" / X</title>
+<style>
+  body { margin:0; background:#000; font-family: sans-serif; color:#e7e9ea; }
+  article { width:600px; margin:24px auto; padding:12px; border:1px solid #2f3336; border-radius:12px; }
+  div[data-testid="videoPlayer"] { position:relative; width:560px; height:315px; background:#111; }
+  video { width:560px; height:315px; display:block; background:#000; }
+</style>
+<script>
+  window.__LT_MOCK_X_MEDIA__ = {
+    '2127845762830881151': {
+      mediaId: '2127845700000000002',
+      title: 'Grok voice demo without embedded subtitles',
+      m3u8Url: 'http://127.0.0.1:${WEB_PORT}/api/x-hls/master_nosubs.m3u8',
+      mp4Url: 'http://127.0.0.1:${WEB_PORT}/api/x-media/grok_low.mp4'
+    }
+  };
+</script>
+</head>
+<body>
+  <article data-testid="tweet">
+    <div data-testid="tweetText">Grok voice demo without embedded subtitles</div>
+    <a href="/grok/status/2127845762830881151">time</a>
+    <div data-testid="videoPlayer">
+      <video id="x-video-audio" poster="https://pbs.twimg.com/ext_tw_video_thumb/2127845700000000002/pu/img/thumb.jpg" width="560" height="315" muted></video>
+    </div>
+  </article>
+</body></html>`;
+
+const X_MASTER_NOSUBS_M3U8 = `#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-32000",NAME="Audio",AUTOSELECT=YES,DEFAULT=YES,URI="/api/x-hls/aud.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=450000,RESOLUTION=480x270,AUDIO="audio-32000"
+/api/x-hls/vid_270.m3u8
+`;
+
+// 生成一段标准 24kHz 1.2 秒单声道正弦波 WAV 二进制，供浏览器 AudioContext.decodeAudioData + OfflineAudioContext 真实解码重采样为 16kHz WAV
+function createSineWavBuffer(sampleRate = 24000, durationSec = 1.2) {
+  const numSamples = Math.floor(sampleRate * durationSec);
+  const buf = Buffer.alloc(44 + numSamples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + numSamples * 2, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(numSamples * 2, 40);
+  for (let i = 0; i < numSamples; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 12000);
+    buf.writeInt16LE(sample, 44 + i * 2);
+  }
+  return buf;
+}
+const MOCK_AUDIO_WAV_BUF = createSineWavBuffer();
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const HAN = /[\u4e00-\u9fa5]/;
 
@@ -229,6 +355,9 @@ async function jsonList() {
 
 async function main() {
   let timedtextDownloads = 0;
+  let xVttSegDownloads = 0;
+  let sttCalls = 0;
+  let sttReceivedWavHeader = false;
   let llmCalls = 0;
   let lastLlmPayload = null;
 
@@ -244,6 +373,76 @@ async function main() {
     if (u.pathname === '/watch-cc-only') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(YT_CC_ONLY_PAGE);
+      return;
+    }
+
+    if (u.pathname.startsWith('/NVIDIAAI/status/')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(X_SUBS_PAGE);
+      return;
+    }
+
+    if (u.pathname.startsWith('/grok/status/')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(X_AUDIO_ONLY_PAGE);
+      return;
+    }
+
+    if (u.pathname === '/api/x-hls/master_subs.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8' });
+      res.end(X_MASTER_SUBS_M3U8);
+      return;
+    }
+    if (u.pathname === '/api/x-hls/subs_en.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8' });
+      res.end(X_SUBS_PLAYLIST_M3U8);
+      return;
+    }
+    if (u.pathname === '/api/x-hls/seg1.vtt') {
+      xVttSegDownloads += 1;
+      res.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8' });
+      res.end(X_VTT_SEG_1);
+      return;
+    }
+    if (u.pathname === '/api/x-hls/seg2.vtt') {
+      xVttSegDownloads += 1;
+      res.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8' });
+      res.end(X_VTT_SEG_2);
+      return;
+    }
+    if (u.pathname === '/api/x-hls/master_nosubs.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8' });
+      res.end(X_MASTER_NOSUBS_M3U8);
+      return;
+    }
+    if (u.pathname === '/api/x-media/grok_low.mp4') {
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': MOCK_AUDIO_WAV_BUF.length });
+      res.end(MOCK_AUDIO_WAV_BUF);
+      return;
+    }
+
+    if (u.pathname === '/v1/audio/transcriptions' && req.method === 'POST') {
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        sttCalls += 1;
+        const rawBuf = Buffer.concat(chunks);
+        if (rawBuf.includes(Buffer.from('RIFF')) && rawBuf.includes(Buffer.from('WAVE'))) {
+          sttReceivedWavHeader = true;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            task: 'transcribe',
+            language: 'english',
+            duration: 7.0,
+            segments: [
+              { id: 0, start: 0.4, end: 3.3, text: 'Grok speaks directly from the raw audio track.' },
+              { id: 1, start: 3.8, end: 6.9, text: 'AI speech recognition extracts accurate English timestamps.' }
+            ]
+          })
+        );
+      });
       return;
     }
 
@@ -302,7 +501,15 @@ async function main() {
               ? '本地缓存的字幕会立即挂回原视频播放。'
               : /english audio track/i.test(s)
                 ? '这个视频只有一条英文音轨，但插件通过自动激活 CC 成功截获并提前翻译了字幕。'
-                : `大模型译文：${s}`;
+                : /Blackwell/i.test(s)
+                  ? 'NVIDIA Blackwell 可实时加速推理大模型。'
+                  : /ultra-low latency/i.test(s)
+                    ? '开发者能够以超低延迟部署智能体。'
+                    : /Grok speaks directly/i.test(s)
+                      ? 'Grok 直接通过无字幕的原始音轨发声。'
+                      : /AI speech recognition/i.test(s)
+                        ? 'AI 语音识别自动提取了精准的英文时间戳字幕。'
+                        : `大模型译文：${s}`;
 
         let replyContent = '';
         if (userJson.lines && typeof userJson.lines === 'object') {
@@ -707,6 +914,150 @@ async function main() {
       `aria-pressed=${ccStateAfter?.ccPressed}`
     );
 
+    // 4.6) X (Twitter) 场景 1：携带 HLS 分片自动英文字幕的推文（如 @NVIDIAAI）+ 视频尺寸切换字号自适应
+    // 先恢复默认基准字号 20px，便于精确对比 340px 小卡片与 920px 放大灯箱下的自适应字号
+    await sw.eval(`(async () => {
+      const { lt_settings } = await chrome.storage.local.get('lt_settings');
+      lt_settings.video.fontSize = 20;
+      lt_settings.video.position = { preset: 'bottom-center', x: 50, y: 84, width: 62 };
+      await chrome.storage.local.set({ lt_settings });
+    })()`);
+
+    await page.send('Page.navigate', { url: X_SUBS_URL });
+    let xSubsMounted = null;
+    for (let i = 0; i < 25; i++) {
+      await sleep(300);
+      const badge = await page.eval(
+        `(document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.badge')?.textContent || '').trim()`
+      );
+      const st = await getTabStatus();
+      xSubsMounted = { badge, status: st?.video || null };
+      if (xSubsMounted.status?.ytPhase === 'mounted') break;
+    }
+
+    const xSubsCueAndSmallSize = await page.eval(`(async () => {
+      const v = document.getElementById('x-video-subs');
+      v.currentTime = 1.2;
+      v.dispatchEvent(new Event('timeupdate'));
+      await new Promise((r) => setTimeout(r, 150));
+      const root = document.getElementById('lt-video-host')?.shadowRoot;
+      const wrap = root?.querySelector('.wrap');
+      const trans = root?.querySelector('.trans');
+      const orig = root?.querySelector('.orig');
+      return {
+        origText: orig?.textContent || '',
+        transText: trans?.textContent || '',
+        transFont: parseFloat(trans?.style.fontSize || '0'),
+        origFont: parseFloat(orig?.style.fontSize || '0'),
+        wrapWidth: wrap?.getBoundingClientRect().width || 0,
+        isCompact: !!wrap?.classList.contains('compact'),
+        siteLabel: root?.querySelector('.site')?.textContent || ''
+      };
+    })()`);
+
+    check(
+      'X 携带自动英文字幕推文：自动并发拉取合并 HLS WebVTT 分片并完成中英双语预译回挂',
+      xSubsMounted?.status?.ytPhase === 'mounted' &&
+        xVttSegDownloads === 2 &&
+        /NVIDIA Blackwell/i.test(xSubsCueAndSmallSize?.origText) &&
+        /实时加速推理大模型/.test(xSubsCueAndSmallSize?.transText) &&
+        xSubsCueAndSmallSize?.siteLabel === 'X',
+      `${xSubsCueAndSmallSize?.transText} | ${xSubsCueAndSmallSize?.origText} (VTT分片=${xVttSegDownloads})`
+    );
+
+    // 模拟在 X 上点击放大视频（从 340x191 小信息流卡片 -> 920x518 详情灯箱大画面），验证ResizeObserver字号与宽度实时自适应
+    const xLargeSize = await page.eval(`(async () => {
+      const article = document.querySelector('article');
+      const box = document.getElementById('x-player-box');
+      const v = document.getElementById('x-video-subs');
+      article.style.width = '960px';
+      box.style.width = '920px';
+      box.style.height = '518px';
+      v.style.width = '920px';
+      v.style.height = '518px';
+      await new Promise((r) => setTimeout(r, 260));
+      const root = document.getElementById('lt-video-host')?.shadowRoot;
+      const wrap = root?.querySelector('.wrap');
+      const trans = root?.querySelector('.trans');
+      const orig = root?.querySelector('.orig');
+      return {
+        transFont: parseFloat(trans?.style.fontSize || '0'),
+        origFont: parseFloat(orig?.style.fontSize || '0'),
+        wrapWidth: wrap?.getBoundingClientRect().width || 0,
+        isCompact: !!wrap?.classList.contains('compact')
+      };
+    })()`);
+
+    check(
+      'X 视频字幕大小与宽度自适应：小卡片紧凑小字号（<14px）不溢出画面，放大视频后自动平滑放大至全尺寸（20px）',
+      xSubsCueAndSmallSize.transFont >= 11 &&
+        xSubsCueAndSmallSize.transFont < 14.5 &&
+        xSubsCueAndSmallSize.wrapWidth <= 330 &&
+        xSubsCueAndSmallSize.isCompact === true &&
+        xLargeSize.transFont >= 19.5 &&
+        xLargeSize.origFont > xSubsCueAndSmallSize.origFont + 3 &&
+        xLargeSize.wrapWidth >= 700 &&
+        xLargeSize.isCompact === false,
+      `小卡片(340px): 译=${xSubsCueAndSmallSize.transFont}px/原=${xSubsCueAndSmallSize.origFont}px/宽=${Math.round(xSubsCueAndSmallSize.wrapWidth)}px -> 放大(920px): 译=${xLargeSize.transFont}px/原=${xLargeSize.origFont}px/宽=${Math.round(xLargeSize.wrapWidth)}px`
+    );
+
+    // 4.7) X (Twitter) 场景 2：有音轨但无任何字幕轨的推文（如 @grok）-> 16kHz 音轨重采样 -> AI 语音识别 -> 预翻译 -> 缓存秒回挂
+    const llmBeforeXAudio = llmCalls;
+    await page.send('Page.navigate', { url: X_AUDIO_URL });
+    let xAudioMounted = null;
+    for (let i = 0; i < 30; i++) {
+      await sleep(300);
+      const badge = await page.eval(
+        `(document.getElementById('lt-video-host')?.shadowRoot?.querySelector('.badge')?.textContent || '').trim()`
+      );
+      const st = await getTabStatus();
+      xAudioMounted = { badge, status: st?.video || null };
+      if (xAudioMounted.status?.ytPhase === 'mounted') break;
+    }
+
+    const xAudioCue = await page.eval(`(async () => {
+      const v = document.getElementById('x-video-audio');
+      v.currentTime = 1.0;
+      v.dispatchEvent(new Event('timeupdate'));
+      await new Promise((r) => setTimeout(r, 150));
+      const root = document.getElementById('lt-video-host')?.shadowRoot;
+      return {
+        orig: root?.querySelector('.orig')?.textContent || '',
+        trans: root?.querySelector('.trans')?.textContent || ''
+      };
+    })()`);
+
+    check(
+      'X 有音轨无字幕推文：自动提取重采样 16kHz WAV 音轨 -> AI 语音识别生成英文字幕 -> 大模型预翻译并回挂',
+      xAudioMounted?.status?.ytPhase === 'mounted' &&
+        sttCalls === 1 &&
+        sttReceivedWavHeader === true &&
+        llmCalls === llmBeforeXAudio + 1 &&
+        /Grok speaks directly/i.test(xAudioCue?.orig) &&
+        /原始音轨发声/.test(xAudioCue?.trans),
+      `${xAudioCue?.trans} | ${xAudioCue?.orig} (STT调用=${sttCalls}, WAV重采样=${sttReceivedWavHeader})`
+    );
+
+    // 刷新无字幕 X 视频页，验证本地缓存直接命中，0 重复音轨提取/STT 调用、0 重复大模型翻译！
+    await page.send('Page.reload');
+    let xAudioCacheHit = null;
+    for (let i = 0; i < 20; i++) {
+      await sleep(300);
+      const st = await getTabStatus();
+      if (st?.video?.ytPhase === 'mounted') {
+        xAudioCacheHit = st.video;
+        break;
+      }
+    }
+    check(
+      'X 无字幕视频再次打开直接从本地缓存秒级回挂（0 重复语音识别、0 重复翻译请求）',
+      xAudioCacheHit?.ytPhase === 'mounted' &&
+        xAudioCacheHit?.ytFromCache === true &&
+        sttCalls === 1 &&
+        llmCalls === llmBeforeXAudio + 1,
+      `fromCache=${xAudioCacheHit?.ytFromCache}, 累计STT=${sttCalls}`
+    );
+
     // 5) 设置页渲染、大规模缓存分页 / 搜索下拉筛选 / LRU 自动上限淘汰与 SRT 导出测试
     const list = await jsonList();
     const optTarget = list.find((t) => t.type === 'page' && t.url.includes('/options/options.html'));
@@ -715,9 +1066,9 @@ async function main() {
       await opt.ready();
       await opt.send('Runtime.enable');
 
-      // 批量写入 23 条模拟缓存（加上前面 2 条共 25 条），验证每页默认 10 条分页与下拉翻页
+      // 批量写入 21 条模拟缓存（加上前面 YouTube 2 条 + X 2 条，共 25 条），验证每页默认 10 条分页与下拉翻页
       await opt.eval(`(async () => {
-        for (let i = 1; i <= 23; i++) {
+        for (let i = 1; i <= 21; i++) {
           await chrome.runtime.sendMessage({
             type: 'LT_SUB_IMPORT_RAW',
             videoId: 'bulk_vid_' + String(i).padStart(3, '0'),
@@ -749,12 +1100,13 @@ async function main() {
         await new Promise((r) => setTimeout(r, 250));
         const page3DomCount = document.querySelectorAll('#cacheList .cache-item').length;
 
-        // 按类型下拉框筛选「大模型译文」（只有前面预译完成的 2 部）
+        // 按类型下拉框筛选「大模型译文」（前面预译完成的 YouTube 2 部 + X 2 部 = 共 4 部）
         const filterSel = document.getElementById('cacheFilter');
         filterSel.value = 'llm';
         filterSel.dispatchEvent(new Event('change'));
         await new Promise((r) => setTimeout(r, 250));
         const llmFilteredCount = document.querySelectorAll('#cacheList .cache-item').length;
+        const hasXStatusLink = !!document.querySelector('#cacheList .cache-title a[href^="https://x.com/i/status/"]');
 
         // 触发 LRU 容量淘汰（保留最近 5 部，应清理掉 20 部）
         const pruneRes = await chrome.runtime.sendMessage({ type: 'LT_SUB_PRUNE_CACHES', maxVideos: 5 });
@@ -767,6 +1119,8 @@ async function main() {
           pageSelectCount,
           page3DomCount,
           llmFilteredCount,
+          hasXStatusLink,
+          hasSttCard: !!document.getElementById('card-stt'),
           prunedCount: pruneRes?.prunedCount,
           remainVideos: afterPrune?.videoCount,
           matchText,
@@ -775,15 +1129,17 @@ async function main() {
       })()`);
 
       check(
-        '设置页缓存管理支持服务端分页（25 条默认分 3 页，首屏仅渲染 10 条，第 3 页 5 条）与下拉筛选',
+        '设置页缓存管理支持服务端分页（25 条默认分 3 页）、X 推文跳转链接、STT 语音识别卡片与下拉筛选',
         optState?.noCardPage &&
+          optState?.hasSttCard &&
+          optState?.hasXStatusLink &&
           optState?.grids === 9 &&
           optState?.page1DomCount === 10 &&
           optState?.pageSelectCount === 3 &&
           optState?.page3DomCount === 5 &&
-          optState?.llmFilteredCount === 2 &&
+          optState?.llmFilteredCount === 4 &&
           optState?.srtOk,
-        `P1=${optState?.page1DomCount}, 页数=${optState?.pageSelectCount}, P3=${optState?.page3DomCount}, LLM筛选=${optState?.llmFilteredCount}`
+        `P1=${optState?.page1DomCount}, 页数=${optState?.pageSelectCount}, P3=${optState?.page3DomCount}, LLM筛选=${optState?.llmFilteredCount}, X链接=${optState?.hasXStatusLink}`
       );
       check(
         '缓存最大保留上限支持按 LRU 自动淘汰超出数量的最旧视频缓存',

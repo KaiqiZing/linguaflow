@@ -11,6 +11,13 @@
     engine: 'google',
     targetLang: 'zh-CN',
     sourceLang: 'auto',
+    stt: {
+      enabled: true,
+      provider: 'auto',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: '',
+      model: 'whisper-large-v3-turbo'
+    },
     video: {
       enabled: true,
       autoDetect: true,

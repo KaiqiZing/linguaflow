@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LinguaFlow 实时翻译",
   "version": "1.0.0",
-  "description": "YouTube 专属视频字幕预译与双语回挂插件：优先下载/截获英文字幕并通过大模型 API 或 Google 翻译提前整轨翻译、持久化本地缓存与时间轴自动回挂，译文浮层位置可自由拖拽与自定义。",
+  "description": "YouTube 与 X (Twitter) 视频字幕预译与双语回挂插件：支持自动下载/截获英文字幕及无字幕音轨 AI 语音转写，经大模型或 Google 提前翻译并缓存本地，字幕字号与位置随播放器自适应。",
   "minimum_chrome_version": "111",
 
   "icons": {
@@ -41,6 +41,9 @@
     "https://translate.googleapis.com/*",
     "https://*.youtube.com/*",
     "https://*.youtube-nocookie.com/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://video.twimg.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],
@@ -68,8 +71,25 @@
     },
     {
       "matches": [
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "content/x-main-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false,
+      "match_about_blank": false
+    },
+    {
+      "matches": [
         "https://*.youtube.com/*",
         "https://*.youtube-nocookie.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
         "http://127.0.0.1/*",
         "http://localhost/*"
       ],

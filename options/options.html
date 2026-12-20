@@ -12,7 +12,7 @@
         <span class="logo">译</span>
         <div>
           <h1>LinguaFlow 设置</h1>
-          <p>实时翻译 · 大模型引擎 · YouTube 字幕预译与本地缓存</p>
+          <p>实时翻译 · 大模型引擎 · YouTube &amp; X 视频字幕预译与音轨识别缓存</p>
         </div>
       </div>
       <button type="button" class="btn ghost" id="btnReset">恢复默认</button>
@@ -80,7 +80,7 @@
 
       <div class="field">
         <label for="llmBase">API 地址（Base URL）</label>
-        <input type="text" id="llmBase" placeholder="https://api.openai.com/v1" spellcheck="false" />
+        <input type="text" id="llmBase" placeholder="https://api.openai.com/v1" spellcheck="false" autocorrect="off" autocapitalize="none" />
         <div class="tip">
           示例：DeepSeek <code>https://api.deepseek.com/v1</code> · Moonshot <code>https://api.moonshot.cn/v1</code> ·
           本地 <code>http://127.0.0.1:11434/v1</code>
@@ -90,15 +90,15 @@
       <div class="field">
         <label for="llmKey">API Key</label>
         <div class="input-inline">
-          <input type="password" id="llmKey" placeholder="输入你的大模型 API Key" spellcheck="false" autocomplete="off" />
-          <button type="button" class="btn tiny" id="toggleKey">显示</button>
+          <input type="password" id="llmKey" placeholder="输入你的大模型 API Key" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" />
+          <button type="button" class="btn tiny" id="toggleKey" aria-pressed="false">显示</button>
         </div>
       </div>
 
       <div class="field-row">
         <div class="field">
           <label for="llmModel">模型名称</label>
-          <input type="text" id="llmModel" placeholder="gpt-4o-mini" spellcheck="false" />
+          <input type="text" id="llmModel" placeholder="gpt-4o-mini" spellcheck="false" autocorrect="off" autocapitalize="none" />
         </div>
         <div class="field">
           <label for="llmStyle">翻译风格</label>
@@ -112,21 +112,74 @@
 
       <div class="test-row">
         <button type="button" class="btn primary" id="btnTestLlm">授权域名并测试连接</button>
-        <span class="test-result" id="testLlmResult"></span>
+        <span class="test-result" id="testLlmResult" role="status"></span>
       </div>
     </section>
 
-    <!-- 3. 视频字幕与 YouTube 预翻译 -->
-    <section class="card" id="card-video">
-      <h2>YouTube 视频字幕翻译与自定义位置</h2>
+    <!-- 2.5 无字幕视频 AI 语音识别 (STT) -->
+    <section class="card" id="card-stt">
+      <h2>无字幕视频 AI 语音识别（音轨转字幕）</h2>
       <p class="desc">
-        专注支持 <strong>YouTube 视频播放页</strong>（切换到其他视频网站时不会注入或自动弹出字幕浮层）：默认<strong>优先下载英文字幕轨（人工英文字幕 &gt; 自动生成 ASR 字幕）</strong>，使用选定引擎提前整轨翻译并持久化到本地缓存，
-        翻译完成后自动按时间轴挂回原视频播放；再次打开该视频时自动从本地缓存秒级回挂。
+        针对<strong>只有英文音轨但没有任何自带字幕轨</strong>的视频（例如无自动字幕的 X / Twitter 推文视频），插件会在浏览器本地将音轨重采样为轻量 16kHz 音频，调用 AI 语音识别提取带精确时间戳的英文字幕，再自动预翻译并缓存到本地。
       </p>
 
       <div class="switch-row">
         <div>
-          <strong>开启 YouTube 字幕翻译</strong>
+          <strong>开启无字幕视频 AI 音轨语音识别</strong>
+          <span>遇到无字幕的 X 推文视频时自动从音轨提取英文字幕并翻译</span>
+        </div>
+        <label class="switch"><input type="checkbox" id="sttEnabled" /><span class="track"><span class="knob"></span></span></label>
+      </div>
+
+      <div class="field">
+        <label for="sttProvider">语音识别接口来源</label>
+        <select id="sttProvider">
+          <option value="auto">自动复用上方大模型 API（兼容 OpenAI Whisper / Gemini / 多模态音频模型，推荐）</option>
+          <option value="custom">使用独立语音识别 API（如 Groq 高速 Whisper / SiliconFlow / 本地 Faster-Whisper）</option>
+        </select>
+      </div>
+
+      <div id="sttCustomFields" hidden>
+        <div class="field">
+          <label for="sttBase">语音识别 API 地址（Base URL）</label>
+          <input type="text" id="sttBase" placeholder="https://api.groq.com/openai/v1" spellcheck="false" autocorrect="off" autocapitalize="none" />
+          <div class="tip">
+            兼容 OpenAI <code>/audio/transcriptions</code> 协议：Groq <code>https://api.groq.com/openai/v1</code> ·
+            OpenAI <code>https://api.openai.com/v1</code> · SiliconFlow <code>https://api.siliconflow.cn/v1</code>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="sttKey">语音识别 API Key</label>
+            <div class="input-inline">
+              <input type="password" id="sttKey" placeholder="输入语音识别 API Key" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" />
+              <button type="button" class="btn tiny" id="toggleSttKey" aria-pressed="false">显示</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sttModel">语音识别模型名称</label>
+            <input type="text" id="sttModel" placeholder="whisper-large-v3-turbo" spellcheck="false" autocorrect="off" autocapitalize="none" />
+          </div>
+        </div>
+
+        <div class="test-row">
+          <button type="button" class="btn" id="btnAuthStt">保存并授权语音识别域名</button>
+          <span class="test-result" id="authSttResult" role="status"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 视频字幕与 YouTube / X 预翻译 -->
+    <section class="card" id="card-video">
+      <h2>YouTube &amp; X (Twitter) 视频字幕翻译与自适应字号</h2>
+      <p class="desc">
+        专注支持 <strong>YouTube 与 X (Twitter) 视频播放</strong>（切换到其他视频网站时不会注入或自动弹出字幕浮层）：优先提取英文字幕轨（YouTube 字幕轨 / X HLS WebVTT 自动字幕，无字幕时自动走 AI 音轨识别），提前整轨翻译并持久化到本地缓存。在 <strong>X 视频</strong>上，双语字幕字号与浮层宽度会随视频卡片、灯箱放大或全屏尺寸实时自适应缩放。
+      </p>
+
+      <div class="switch-row">
+        <div>
+          <strong>开启视频字幕翻译（YouTube &amp; X）</strong>
           <span>总开关（快捷键 Alt+V）</span>
         </div>
         <label class="switch"><input type="checkbox" id="videoEnabled" /><span class="track"><span class="knob"></span></span></label>
@@ -134,8 +187,8 @@
 
       <div class="switch-row">
         <div>
-          <strong>进入 YouTube 视频页时自动启动</strong>
-          <span>关闭后仅在 YouTube 视频页手动按 Alt+V 时才弹出字幕浮层</span>
+          <strong>进入 YouTube / X 视频时自动启动</strong>
+          <span>关闭后仅在手动按 Alt+V 时才弹出字幕浮层</span>
         </div>
         <label class="switch"><input type="checkbox" id="videoAuto" /><span class="track"><span class="knob"></span></span></label>
       </div>
@@ -284,6 +337,8 @@
           placeholder="搜索视频标题、Video ID 或模型名称…"
           aria-label="搜索已缓存视频"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="none"
         />
         <select id="cacheFilter" class="cache-select" aria-label="按类型筛选缓存">
           <option value="all">全部类型</option>
@@ -301,7 +356,7 @@
       </div>
 
       <div class="cache-list" id="cacheList">
-        <div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 英文视频后将自动下载、翻译并缓存到此处。</div>
+        <div class="cache-empty">暂无已缓存的视频字幕。打开 YouTube 或 X 英文视频后将自动提取、翻译并缓存到此处。</div>
       </div>
 
       <div class="cache-pager hidden" id="cachePager">
