@@ -134,8 +134,9 @@
       <div class="field">
         <label for="sttProvider">语音识别接口来源</label>
         <select id="sttProvider">
-          <option value="auto">自动复用上方大模型 API（兼容 OpenAI Whisper / Gemini / 多模态音频模型，推荐）</option>
-          <option value="custom">使用独立语音识别 API（如 Groq 高速 Whisper / SiliconFlow / 本地 Faster-Whisper）</option>
+          <option value="auto">智能自动（优先复用云端多模态/Whisper，未配置 Key 或纯文本大模型时自动启用内置浏览器离线 Whisper，推荐）</option>
+          <option value="local">始终使用内置浏览器离线 Whisper（免 API Key、完全免费本地识别）</option>
+          <option value="custom">使用独立云端语音识别 API（如 Groq 高速 Whisper / OpenAI / SiliconFlow）</option>
         </select>
       </div>
 

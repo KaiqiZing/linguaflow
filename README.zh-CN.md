@@ -31,7 +31,7 @@
 - **YouTube 自动优先下载与 `pot` 签名穿透**：打开 YouTube 视频无需手动点开播放器 CC，自动按 **人工英文字幕 > 自动生成英文字幕（ASR）> 可转译英文轨道** 获取整轨字幕；针对仅英文音轨且受 `pot`（Proof-of-Origin Token）签名保护的视频，通过 `document_start` MAIN 上下文静默激活 `captions` 模块截获合法 `json3` / `srv3` 字幕流并自动恢复 CC 状态。
 - **X (Twitter) 自带字幕提取与无字幕视频 AI 音轨识别**：
   - **携带自动英文字幕的推文视频**：自动解析 X GraphQL（`TweetResultByRestId` / `TweetDetail` / `media_entities2`）与 `video.twimg.com` HLS Master `.m3u8`，并发下载合并全部 `#EXT-X-MEDIA:TYPE=SUBTITLES` `.vtt` 分片，并在回挂双语浮层后自动隐藏原生 `video::cue` 字幕防重影。
-  - **仅有音轨但无任何字幕的推文视频**：自动拉取最低码率 MP4 或 HLS 独立音频流（兼容 `unified_card` 视频卡片），在浏览器本地通过 `OfflineAudioContext` 高速重采样为轻量 `16kHz` 单声道 WAV 分片，调用 AI 语音识别（兼容 OpenAI Whisper `/audio/transcriptions`、多模态 `/chat/completions` `input_audio` 及 Gemini `generateContent`）提取带精确时间戳的英文字幕，随后无缝进入整轨预翻译与本地缓存。
+  - **仅有音轨但无任何字幕的推文视频**：优先拉取 HLS `#EXT-X-MEDIA:TYPE=AUDIO` 独立纯音频流或低码率 MP4（兼容 `unified_card` 视频卡片），在浏览器本地通过 `OfflineAudioContext` 高速重采样为轻量 `16kHz` 单声道 WAV 分片；**默认内置免 API Key 的 MV3 Offscreen 浏览器离线 Whisper 引擎（WASM SIMD · `Xenova/whisper-tiny.en`，模型权重首次下载后永久缓存）**——即使未配置任何 API Key 或仅配置了纯文本大模型（如 DeepSeek / 通义千问 / Kimi）也能开箱即用自动听写，同时也支持接入云端 OpenAI / Groq Whisper 与 Gemini 多模态音频接口，听写完成后无缝进入整轨预翻译与本地缓存。
 - **无标点 ASR 智能语义断句**：针对全篇无标点的 YouTube 自动语音识别字幕，结合词级时间戳停顿（`tOffsetMs` ≥ 700ms）、双行滚动重叠时间裁剪以及英语从句引导词（`because` / `so` / `but` / `when` 等），自动合并切分为语义完整的自然短句，大幅提升大模型翻译准确度。
 - **整片译完自动回挂播放**：完整翻译整条视频以保障全片语气与上下文一致，翻译完成后按毫秒级时间轴（二分查找 `<video>.currentTime`）挂回原视频同步播放，并自动隐藏原生 YouTube CC 字幕层避免画面重叠。
 - **外部字幕导入与直播兜底**：若极少数视频连 YouTube 官方都未生成 CC 语音识别，浮层支持一键**导入本地 `.srt` / `.vtt` 字幕**进行提前翻译缓存，或针对英文直播流一键**开启播放器 CC 实时翻译**。
@@ -200,6 +200,7 @@ linguaflow/
 │   └── boot.js                   # 快捷键（Alt+V）、右键菜单与弹窗交互指令入口
 ├── popup/                        # 浏览器工具栏弹窗（引擎切换、实时缓存状态、九宫格、导出 SRT）
 ├── options/                      # 高级设置页（大模型/STT 授权、并发调优、坐标微调、本地缓存管理）
+├── offscreen/                    # MV3 Offscreen 离屏文档（内置免 Key 本地 WASM SIMD Whisper 语音识别）
 ├── assets/icons/                 # 16 / 48 / 128 扩展图标资源
 └── tools/
     ├── deploy-local.ps1          # 本地一键安装目录同步与 Chrome 商店 zip 打包脚本

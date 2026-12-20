@@ -34,8 +34,13 @@
     "contextMenus",
     "scripting",
     "activeTab",
-    "tabs"
+    "tabs",
+    "offscreen"
   ],
+
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
 
   "host_permissions": [
     "https://translate.googleapis.com/*",
@@ -44,6 +49,10 @@
     "https://*.x.com/*",
     "https://*.twitter.com/*",
     "https://video.twimg.com/*",
+    "https://huggingface.co/*",
+    "https://*.hf.co/*",
+    "https://*.huggingface.co/*",
+    "https://hf-mirror.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],

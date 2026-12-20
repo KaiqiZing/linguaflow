@@ -150,6 +150,18 @@
       .slice(0, 96);
   }
 
+  // 判断是否为 HLS fMP4 初始化头分片 (#EXT-X-MAP，例如 .../aud/mp4a/0/0/32000/init.mp4，仅 ~750 字节不含音频帧)
+  function isHlsInitSegmentMp4(url) {
+    return /\/0\/0\/|\/aud\/mp4a\/|\/pl\/mp4a\//i.test(String(url || ''));
+  }
+
+  // 判断是否为 HLS Master 总清单（排除子清晰度视频流、纯音频流与字幕流子清单）
+  function isMasterM3u8Url(url) {
+    const s = String(url || '');
+    if (!/\.m3u8(\?|$)/i.test(s)) return false;
+    return !/\/(?:vid|aud|mp4a|avc1|hevc|hvc1|vp09|av01|s0|subs)\//i.test(s);
+  }
+
   function ingestVariants(entry, variants) {
     if (!Array.isArray(variants)) return;
     const mp4s = [...entry.mp4Variants];
@@ -157,8 +169,8 @@
       if (!v?.url) continue;
       const ct = String(v.content_type || '').toLowerCase();
       if (ct.includes('mpegurl') || /\.m3u8(\?|$)/i.test(v.url)) {
-        if (!entry.m3u8Url) entry.m3u8Url = v.url;
-      } else if (ct.includes('mp4') || /\.mp4(\?|$)/i.test(v.url)) {
+        if (!entry.m3u8Url && isMasterM3u8Url(v.url)) entry.m3u8Url = v.url;
+      } else if ((ct.includes('mp4') || /\.mp4(\?|$)/i.test(v.url)) && !isHlsInitSegmentMp4(v.url)) {
         if (!mp4s.some((x) => x.url === v.url)) {
           mp4s.push({ bitrate: Number(v.bitrate) || 500000, url: v.url });
         }
@@ -252,7 +264,7 @@
         urlStr
       );
     const isM3u8 = /\.m3u8(\?|$)/i.test(urlStr);
-    const isMp4 = /video\.twimg\.com\/.*\.mp4(\?|$)/i.test(urlStr);
+    const isMp4 = /video\.twimg\.com\/.*\.mp4(\?|$)/i.test(urlStr) && !isHlsInitSegmentMp4(urlStr);
 
     if (isMp4) {
       const mid = extractMediaIdFromUrl(urlStr);
@@ -414,13 +426,13 @@
           entry = getOrCreateEntry({ mediaId: rMid });
         }
         if (entry && (!rMid || !entry.mediaId || rMid === entry.mediaId)) {
-          if (/\.m3u8(\?|$)/i.test(name) && !entry.m3u8Url && !/\/vid\/|\/aud\/|\/mp4a\/|\/avc1\/|\/s0\/|\/subs/i.test(name)) {
+          if (isMasterM3u8Url(name) && !entry.m3u8Url) {
             entry.m3u8Url = name;
             if (rMid && !entry.mediaId) {
               entry.mediaId = rMid;
               store.set(rMid, entry);
             }
-          } else if (/\.mp4(\?|$)/i.test(name)) {
+          } else if (/\.mp4(\?|$)/i.test(name) && !isHlsInitSegmentMp4(name)) {
             ingestVariants(entry, [{ content_type: 'video/mp4', bitrate: 450000, url: name }]);
           }
         }
@@ -681,84 +693,116 @@
     if (entry.m3u8Url && !entry.masterParsed) await ensureMasterM3u8Parsed(entry);
 
     const title = entry.title || document.title.replace(/\s*\/\s*X$/i, '').trim() || videoKey;
-    let rawBuffer = null;
-    let fallbackMime = 'audio/mp4';
-    let fallbackExt = 'mp4';
 
-    // 优先使用最低码率 MP4（单文件下载快且浏览器 WebAudio 100% 原生解码），其次使用 HLS 独立纯音频流
-    if (entry.mp4Variants.length) {
-      const res = await origFetch(withInternalFlag(entry.mp4Variants[0].url), { credentials: 'omit' });
-      if (res.ok) rawBuffer = await res.arrayBuffer();
+    // 按优先级构建候选音源：
+    // 1) HLS 独立纯音频流 (#EXT-X-MEDIA:TYPE=AUDIO，体积仅 ~140KB/30s，下载极快且不含视频轨道开销)
+    // 2) 完整渐进式 MP4 变体（过滤掉 <2KB 的 fMP4 init 头分片）
+    // 3) 兜底低码率复用 HLS 流
+    const candidates = [];
+    if (entry.audioM3u8Url) {
+      candidates.push({
+        kind: 'hls-audio',
+        mime: 'audio/mp4',
+        ext: 'm4a',
+        load: () => downloadHlsBinaryStream(entry.audioM3u8Url)
+      });
     }
-    if (!rawBuffer && entry.audioM3u8Url) {
-      rawBuffer = await downloadHlsBinaryStream(entry.audioM3u8Url);
-      fallbackMime = 'audio/mp4';
-      fallbackExt = 'm4a';
+    for (const v of entry.mp4Variants) {
+      if (!v?.url || isHlsInitSegmentMp4(v.url)) continue;
+      candidates.push({
+        kind: 'mp4',
+        mime: 'audio/mp4',
+        ext: 'mp4',
+        load: async () => {
+          const res = await origFetch(withInternalFlag(v.url), { credentials: 'omit' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        }
+      });
     }
-    if (!rawBuffer && entry.lowestStreamM3u8Url) {
-      rawBuffer = await downloadHlsBinaryStream(entry.lowestStreamM3u8Url);
-      fallbackMime = 'video/mp2t';
-      fallbackExt = 'ts';
+    if (entry.lowestStreamM3u8Url && !entry.audioM3u8Url) {
+      candidates.push({
+        kind: 'hls-stream',
+        mime: 'video/mp2t',
+        ext: 'ts',
+        load: () => downloadHlsBinaryStream(entry.lowestStreamM3u8Url)
+      });
     }
 
-    if (!rawBuffer || rawBuffer.byteLength < 64) {
-      return { ok: false, error: '下载 X 视频音轨数据失败或音轨为空' };
+    if (!candidates.length) {
+      return { ok: false, error: '未捕获到可用的视频音轨流，请点击播放视频后点“重试提取”' };
     }
 
     const TARGET_RATE = 16000;
-    const SLICE_SEC = 150; // 每片最长 150 秒（约 4.6MB WAV），轻松适配所有 Whisper / 多模态接口限制
-
+    const SLICE_SEC = 150;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 
-    if (AudioCtx && OfflineCtx) {
-      let ctx = null;
-      try {
-        ctx = new AudioCtx();
-        const decoded = await ctx.decodeAudioData(rawBuffer.slice(0));
-        const totalFrames = Math.max(1, Math.ceil(decoded.duration * TARGET_RATE));
-        const offline = new OfflineCtx(1, totalFrames, TARGET_RATE);
-        const src = offline.createBufferSource();
-        src.buffer = decoded;
-        src.connect(offline.destination);
-        src.start(0);
-        const rendered = await offline.startRendering();
-        const pcm = rendered.getChannelData(0);
+    let lastRawBuffer = null;
+    let lastFallbackMime = 'audio/mp4';
+    let lastFallbackExt = 'mp4';
 
-        const sliceFrames = SLICE_SEC * TARGET_RATE;
-        const slices = [];
-        for (let start = 0; start < pcm.length; start += sliceFrames) {
-          const sub = pcm.subarray(start, Math.min(pcm.length, start + sliceFrames));
-          const wavBytes = encodePcm16Wav(sub, TARGET_RATE);
-          slices.push({
-            offsetMs: Math.round((start / TARGET_RATE) * 1000),
-            durationMs: Math.round((sub.length / TARGET_RATE) * 1000),
-            mimeType: 'audio/wav',
-            ext: 'wav',
-            base64: uint8ToBase64(wavBytes)
-          });
-        }
-        return { ok: true, title, durationMs: Math.round(decoded.duration * 1000), slices };
+    // 逐个候选音源尝试下载与 WebAudio 解码；若某个源无音轨或为分片头导致 decodeAudioData 失败，自动尝试下一个候选源！
+    for (const cand of candidates) {
+      let buf = null;
+      try {
+        buf = await cand.load();
       } catch {
-        /* 容器若无法被 WebAudio 解码（如裸 MPEG-TS），回退直接发送原始音频流二进制给 Whisper */
-      } finally {
-        try { ctx?.close(); } catch {}
+        continue;
+      }
+      // 有效音轨至少大于 2KB（过滤 ~750B 的 ftyp+moov 空头分片；同时保留本地冒烟测试的 ~57KB 短测试音频）
+      if (!buf || buf.byteLength < 2048) continue;
+
+      lastRawBuffer = buf;
+      lastFallbackMime = cand.mime;
+      lastFallbackExt = cand.ext;
+
+      if (AudioCtx && OfflineCtx) {
+        let ctx = null;
+        try {
+          ctx = new AudioCtx();
+          const decoded = await ctx.decodeAudioData(buf.slice(0));
+          if (!decoded || !(decoded.duration > 0.05)) continue;
+
+          const totalFrames = Math.max(1, Math.ceil(decoded.duration * TARGET_RATE));
+          const offline = new OfflineCtx(1, totalFrames, TARGET_RATE);
+          const src = offline.createBufferSource();
+          src.buffer = decoded;
+          src.connect(offline.destination);
+          src.start(0);
+          const rendered = await offline.startRendering();
+          const pcm = rendered.getChannelData(0);
+
+          const sliceFrames = SLICE_SEC * TARGET_RATE;
+          const slices = [];
+          for (let start = 0; start < pcm.length; start += sliceFrames) {
+            const sub = pcm.subarray(start, Math.min(pcm.length, start + sliceFrames));
+            const wavBytes = encodePcm16Wav(sub, TARGET_RATE);
+            slices.push({
+              offsetMs: Math.round((start / TARGET_RATE) * 1000),
+              durationMs: Math.round((sub.length / TARGET_RATE) * 1000),
+              mimeType: 'audio/wav',
+              ext: 'wav',
+              base64: uint8ToBase64(wavBytes)
+            });
+          }
+          return { ok: true, title, durationMs: Math.round(decoded.duration * 1000), slices };
+        } catch {
+          /* 当前候选源解码失败（例如静音视频或裸 TS 流），继续尝试下一个候选音源 */
+        } finally {
+          try { ctx?.close(); } catch {}
+        }
       }
     }
 
+    if (!lastRawBuffer) {
+      return { ok: false, error: '下载 X 视频音轨数据失败或音轨为空' };
+    }
+
+    // 若所有候选源均无法在浏览器本地解码为 PCM（如静音 GIF 动图或纯视频流）
     return {
-      ok: true,
-      title,
-      durationMs: 0,
-      slices: [
-        {
-          offsetMs: 0,
-          durationMs: 0,
-          mimeType: fallbackMime,
-          ext: fallbackExt,
-          base64: uint8ToBase64(new Uint8Array(rawBuffer))
-        }
-      ]
+      ok: false,
+      error: '该视频不包含可解码的人声音轨（可能为静音动图/纯画面视频）'
     };
   }
 

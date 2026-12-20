@@ -23,7 +23,7 @@ import {
   exportSubtitleSrt
 } from '../lib/subtitle-cache.js';
 import { parseAnySubtitle, normalizeAndMergeCues } from '../lib/subtitle-parser.js';
-import { transcribeAudioSlices } from '../lib/transcriber.js';
+import { transcribeAudioSlices, dispatchOffscreenSttProgress } from '../lib/transcriber.js';
 
 const MENU_VIDEO = 'lt-toggle-video';
 
@@ -509,7 +509,26 @@ async function fetchAndCacheXRaw(tabId, videoId, settings) {
       transcribedCues = await transcribeAudioSlices({
         slices: audioRes.slices,
         settings,
-        onProgress: ({ doneSlices }) => {
+        onProgress: (prog) => {
+          if (prog?.phase === 'model-loading') {
+            pushStageToTab(tabId, {
+              videoId,
+              stage: 'transcribing',
+              badge: `语音模型 ${prog.percent || 0}%…`,
+              detail: prog.detail || '首次加载内置离线语音识别模型…'
+            });
+            return;
+          }
+          if (prog?.detail) {
+            pushStageToTab(tabId, {
+              videoId,
+              stage: 'transcribing',
+              badge: prog.mode === 'local-wasm' ? '内置 Whisper 识别中…' : 'AI 语音识别中…',
+              detail: prog.detail
+            });
+            return;
+          }
+          const doneSlices = Number(prog?.doneSlices) || 0;
           if (totalSlices > 1 && doneSlices < totalSlices) {
             pushStageToTab(tabId, {
               videoId,
@@ -876,6 +895,12 @@ chrome.commands.onCommand.addListener(async (command) => {
 /* ------------------------------------------------------------------ */
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.target === 'offscreen') return false;
+  if (message?.type === 'LT_OFFSCREEN_STT_PROGRESS') {
+    dispatchOffscreenSttProgress(message);
+    return false;
+  }
+
   (async () => {
     try {
       const tabId = message?.tabId || sender?.tab?.id || null;

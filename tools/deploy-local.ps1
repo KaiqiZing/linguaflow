@@ -1,4 +1,4 @@
-<#
+﻿<#
   LinguaFlow 本地部署脚本
 
   作用：把插件运行时文件装到本机固定目录，供 Chrome「加载已解压的扩展程序」直接指过去。
@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # 避免压缩进度条和输出混在一起
 
 # 只部署运行时需要的文件，不带 tools / docs / 文档
-$RuntimeItems = @('manifest.json', 'background', 'lib', 'content', 'popup', 'options', 'assets')
+$RuntimeItems = @('manifest.json', 'background', 'lib', 'content', 'popup', 'options', 'offscreen', 'assets')
 
 function Write-Step($text) { Write-Host "  $text" }
 function Write-Head($text) { Write-Host "`n$text" -ForegroundColor Cyan }
